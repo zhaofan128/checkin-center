@@ -104,13 +104,13 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public String httpGet(String url, String headersJson) {
-            return request("GET", url, headersJson, null);
+        public void httpGetAsync(String url, String headersJson, String callbackId) {
+            dispatchAsync("GET", url, headersJson, null, callbackId);
         }
 
         @JavascriptInterface
-        public String httpPost(String url, String headersJson, String body) {
-            return request("POST", url, headersJson, body);
+        public void httpPostAsync(String url, String headersJson, String body, String callbackId) {
+            dispatchAsync("POST", url, headersJson, body, callbackId);
         }
 
         @JavascriptInterface
@@ -128,6 +128,19 @@ public class MainActivity extends Activity {
                 }
             });
         }
+    }
+
+    private void dispatchAsync(String method, String url, String headersJson, String body, String callbackId) {
+        new Thread(() -> {
+            String result = request(method, url, headersJson, body);
+            String js = "window.__bridgeDone(" + JSONObject.quote(callbackId) + ","
+                    + JSONObject.quote(result) + ");";
+            runOnUiThread(() -> {
+                if (webView != null) {
+                    webView.evaluateJavascript(js, null);
+                }
+            });
+        }, "checkin-http").start();
     }
 
     private String request(String method, String url, String headersJson, String body) {

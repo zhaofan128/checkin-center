@@ -15,7 +15,7 @@
 
 ## 安装
 
-1. 下载 `checkin-center-v1.0.apk`
+1. 下载 `checkin-center-v1.1.apk`
 2. Android 8.0+，允许“安装未知来源应用”
 3. 打开即可查看状态，**不需要 PAT**
 4. 如需在 App 里点“立即签到”：设置 → 粘贴 GitHub PAT → 保存
@@ -57,3 +57,10 @@ gradle assembleDebug
 - 数据来自 `raw.githubusercontent.com`，可能有几分钟 CDN 缓存
 - App 是控制台，不是本地签到器；关掉 App 不影响云端签到
 - 仅用于个人自动化，请遵守各平台用户协议
+
+## 更新日志
+
+### v1.1
+- 修复首次加载时同步网络请求卡住 JS 线程、按钮无响应的问题
+- 改为异步 HTTP 桥接
+- 增加 `raw.gitmirror.com`、`ghproxy.net` 镜像回退，提升国内网络可用性
