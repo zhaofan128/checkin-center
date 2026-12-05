@@ -7,7 +7,7 @@
 ## 功能
 
 - **今日概览**：已签到 x/12、清言积分、最近运行时间
-- **平台状态**：WorkBuddy、TraeWork、Qoder CN/Global、MiniMax、LobsterAI、智谱清言、AIAIAI、可萌、SeekAI、BENST、星流公益
+- **平台状态**：WorkBuddy、TraeWork、Qoder CN/Global、MiniMax、LobsterAI、智谱清言、SeekAI、BENST、星流公益
 - **运行记录**：每次运行每个站点的成功/已签/跳过/失败
 - **近 30 天热力图**：每天完成了多少个平台
 - **一键签到**：通过 GitHub Actions API 触发一次全量签到
@@ -15,7 +15,7 @@
 
 ## 安装
 
-1. 下载 `checkin-center-v1.2.apk`
+1. 下载 `checkin-center-v1.3.0.apk`
 2. Android 8.0+，允许“安装未知来源应用”
 3. 打开即可查看状态，**不需要 PAT**
 4. 如需在 App 里点“立即签到”：设置 → 粘贴 GitHub PAT → 保存
@@ -70,3 +70,8 @@ gradle assembleDebug
 - 保留 GitMirror / GHProxy / GitHub 多源竞速，哪个通就用哪个
 - 本地缓存：完全连不上时显示上次成功的数据，并提示缓存时间
 - 云端每次运行后自动 purge jsDelivr 缓存，保证 CDN 数据及时更新
+
+### v1.3
+- 移除 AIAIAI、可萌两个已不可用站点
+- WorkBuddy 卡片不再显示 CodeBuddy 当前额度，避免与 WorkBuddy App 积分混淆
+- 平台总数改为动态计算

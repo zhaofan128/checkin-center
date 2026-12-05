@@ -207,7 +207,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
         </div>
         <div class="hero-main">
           <div>
-            <div class="hero-num"><span id="doneCount">0</span><span class="hero-total">/12</span></div>
+            <div class="hero-num"><span id="doneCount">0</span><span class="hero-total" id="platformTotal">/10</span></div>
             <div class="hero-label">今日已签到</div>
           </div>
           <div class="hero-points">
@@ -302,8 +302,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
   const PLATFORMS = [
     ["workbuddy","WorkBuddy"],["traework","TraeWork"],["qoder_cn","Qoder CN"],
     ["qoder_global","Qoder Global"],["minimax","MiniMax"],["lobsterai","LobsterAI"],
-    ["chatglm","智谱清言"],["aiaiai","AIAIAI"],["kemeng","可萌"],
-    ["seekai","SeekAI"],["benst","BENST"],["musec","星流公益"]
+    ["chatglm","智谱清言"],["seekai","SeekAI"],["benst","BENST"],["musec","星流公益"]
   ];
   const NAME = Object.fromEntries(PLATFORMS);
   const STATUS = {
@@ -513,7 +512,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
         const raw = token.slice(i + 1);
         const meta = STATUS[raw] || {label:raw,cls:"unk"};
         return {key, name:NAME[key] || key, status:meta.label, cls:meta.cls};
-      }).filter(Boolean);
+      }).filter((item) => item && NAME[item.key]);
       return {time, items};
     }).filter(Boolean);
   }
@@ -588,6 +587,10 @@ input:focus{border-color:rgba(53,224,176,.55)}
 
   function pointsText(e){
     if (!e) return "";
+    if (e.platform === "workbuddy") {
+      if (e.points_gained != null) return "+" + compact(e.points_gained) + " credits";
+      return "";
+    }
     if (e.points_unit === "$") {
       if (e.points_gained != null) return "+$" + Number(e.points_gained).toFixed(2);
       const m = String(e.message||"").match(/\$[\d.]+/);
@@ -604,6 +607,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
 
   function renderOverview(){
     const today = bjDate(new Date());
+    $("platformTotal").textContent = "/" + PLATFORMS.length;
     const todayEvents = allEvents().filter((e) => bjDate(e.timestamp) === today);
     let done = 0;
     let points = 0;
@@ -632,11 +636,12 @@ input:focus{border-color:rgba(53,224,176,.55)}
       const pts = pointsText(e);
       const time = e ? (isToday ? "今天 " + bjClock(e.timestamp) : bjShort(e.timestamp)) : "暂无记录";
       const msg = e ? String(e.message || "") : "还没有运行记录";
+      const note = key === "workbuddy" ? "CodeBuddy 签到（积分独立）；" : "";
       return '<div class="platform-card ' + meta.cls + (isToday ? "" : " stale") + '">'
         + '<div class="pc-top"><div class="pc-name">' + esc(name) + '</div>'
         + '<span class="badge ' + meta.cls + '">' + esc(meta.label) + '</span></div>'
         + '<div class="pc-points' + (pts ? "" : " dim") + '">' + esc(pts || (e ? "无积分变化" : "—")) + '</div>'
-        + '<div class="pc-msg">' + esc(msg) + '</div>'
+        + '<div class="pc-msg">' + esc(note + msg) + '</div>'
         + '<div class="pc-time">' + esc(time) + '</div>'
         + '</div>';
     }).join("");
@@ -654,6 +659,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
       const date = bjDate(e.timestamp);
       if (!date) continue;
       if (e.checkin_status !== "success" && e.checkin_status !== "already_checked") continue;
+      if (e.platform !== "musec" && !NAME[e.platform]) continue;
       if (!map[date]) map[date] = new Set();
       map[date].add(e.platform === "musec" ? "musec" : e.platform);
     }
@@ -679,13 +685,14 @@ input:focus{border-color:rgba(53,224,176,.55)}
       const meta = STATUS[m.checkin_status] || STATUS.unknown;
       records.push({time:m.timestamp, items:[{name:"星流公益", status:meta.label, cls:meta.cls}]});
     }
-    records.sort((a,b) => new Date(b.time) - new Date(a.time));
+    const visible = records.filter((r) => r.items.length);
+    visible.sort((a,b) => new Date(b.time) - new Date(a.time));
     const list = $("recordsList");
-    if (!records.length) {
+    if (!visible.length) {
       list.innerHTML = '<div class="empty">还没有运行记录</div>';
       return;
     }
-    list.innerHTML = records.slice(0, 20).map((r) => {
+    list.innerHTML = visible.slice(0, 20).map((r) => {
       const ok = r.items.filter((i) => i.cls === "ok").length;
       const bad = r.items.filter((i) => i.cls === "err").length;
       const chips = r.items.map((i) =>
