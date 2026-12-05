@@ -46,6 +46,9 @@ h1{font-size:20px;margin:0;letter-spacing:.5px}
   color:#ffd5da}
 .banner button{border:0;background:rgba(255,255,255,.1);color:#fff;
   padding:6px 12px;border-radius:9px;font-size:12px}
+.banner.cache{background:rgba(255,200,87,.1);border-color:rgba(255,200,87,.3);
+  color:#ffe9b0}
+.banner.cache button{background:rgba(255,200,87,.16)}
 .hidden{display:none!important}
 .hero{position:relative;padding:18px;margin-bottom:18px;overflow:hidden}
 .hero:after{content:"";position:absolute;width:220px;height:220px;right:-90px;top:-110px;
@@ -192,6 +195,10 @@ input:focus{border-color:rgba(53,224,176,.55)}
         <span id="errorText"></span>
         <button id="retryBtn">重试</button>
       </div>
+      <div class="banner cache hidden" id="cacheBanner">
+        <span id="cacheText"></span>
+        <button id="cacheRetryBtn">重试</button>
+      </div>
 
       <div class="card hero">
         <div class="hero-top">
@@ -310,7 +317,8 @@ input:focus{border-color:rgba(53,224,176,.55)}
   };
   const state = {
     repo: DEFAULT_REPO, hasPat: false, events: [], musec: [], runs: [],
-    loading: false, error: null, lastUpdate: null, runTimer: null, dispatchAt: 0
+    loading: false, error: null, lastUpdate: null, runTimer: null, dispatchAt: 0,
+    cached: false, cacheTime: null, source: ""
   };
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => (
@@ -400,19 +408,62 @@ input:focus{border-color:rgba(53,224,176,.55)}
 
   async function fetchHistory(file){
     const urls = [
-      "https://raw.githubusercontent.com/" + state.repo + "/main/history/" + file,
+      "https://cdn.jsdelivr.net/gh/" + state.repo + "@main/history/" + file,
+      "https://fastly.jsdelivr.net/gh/" + state.repo + "@main/history/" + file,
+      "https://gcore.jsdelivr.net/gh/" + state.repo + "@main/history/" + file,
       "https://raw.gitmirror.com/" + state.repo + "/main/history/" + file,
-      "https://ghproxy.net/https://raw.githubusercontent.com/" + state.repo + "/main/history/" + file
+      "https://ghproxy.net/https://raw.githubusercontent.com/" + state.repo + "/main/history/" + file,
+      "https://raw.githubusercontent.com/" + state.repo + "/main/history/" + file
     ];
     const attempts = urls.map(async (url) => {
       const res = await httpRequest("GET", url);
       if (res.status !== 200) throw new Error("HTTP " + res.status);
-      return res;
+      return Object.assign({}, res, {url});
     });
     try {
       return await Promise.any(attempts);
     } catch(e) {
       return {status:0, error:"所有数据源均不可用"};
+    }
+  }
+
+  function sourceLabel(url){
+    if (!url) return "";
+    if (url.indexOf("jsdelivr") >= 0) return "jsDelivr";
+    if (url.indexOf("gitmirror") >= 0) return "GitMirror";
+    if (url.indexOf("ghproxy") >= 0) return "GHProxy";
+    if (url.indexOf("raw.githubusercontent") >= 0) return "GitHub";
+    return "CDN";
+  }
+
+  function cacheKey(name){
+    return "cc_cache_" + state.repo + "_" + name;
+  }
+
+  function saveCache(ev, mu, rl){
+    try {
+      if (ev && ev.status === 200) localStorage.setItem(cacheKey("events"), ev.body || "");
+      if (mu && mu.status === 200) localStorage.setItem(cacheKey("musec"), mu.body || "");
+      if (rl && rl.status === 200) localStorage.setItem(cacheKey("runs"), rl.body || "");
+      localStorage.setItem(cacheKey("time"), new Date().toISOString());
+    } catch(e) {}
+  }
+
+  function readCache(){
+    try {
+      const events = localStorage.getItem(cacheKey("events")) || "";
+      const musec = localStorage.getItem(cacheKey("musec")) || "";
+      const runs = localStorage.getItem(cacheKey("runs")) || "";
+      const time = localStorage.getItem(cacheKey("time")) || "";
+      if (!events && !musec && !runs) return null;
+      return {
+        events: parseJsonl(events),
+        musec: parseMusec(musec),
+        runs: parseRunLog(runs),
+        time
+      };
+    } catch(e) {
+      return null;
     }
   }
 
@@ -592,8 +643,9 @@ input:focus{border-color:rgba(53,224,176,.55)}
 
     renderHeatmap();
     $("repoLabel").textContent = state.repo;
+    const src = state.cached ? "缓存" : (state.source || "");
     $("updatedAt").textContent = state.lastUpdate
-      ? "更新于 " + bjClock(state.lastUpdate) : "";
+      ? (src ? src + " · " : "") + bjClock(state.lastUpdate) : "";
   }
 
   function renderHeatmap(){
@@ -666,6 +718,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
     $("refreshBtn").classList.add("spin");
     if (!silent) {
       $("errorBanner").classList.add("hidden");
+      $("cacheBanner").classList.add("hidden");
       $("lastRun").textContent = "加载中…";
       $("platformGrid").innerHTML = Array.from({length:6}, () => '<div class="skeleton"></div>').join("");
     }
@@ -682,17 +735,38 @@ input:focus{border-color:rgba(53,224,176,.55)}
         throw new Error("没有读到数据，请检查仓库名或网络");
       }
       state.error = null;
+      state.cached = false;
+      state.source = sourceLabel(ev.url);
       state.lastUpdate = new Date();
+      saveCache(ev, mu, rl);
     } catch(e) {
       state.error = e && e.message ? e.message : String(e);
+      const cached = readCache();
+      if (cached) {
+        state.events = cached.events;
+        state.musec = cached.musec;
+        state.runs = cached.runs;
+        state.cached = true;
+        state.cacheTime = cached.time;
+        state.lastUpdate = cached.time ? new Date(cached.time) : null;
+        state.error = null;
+      }
     } finally {
       state.loading = false;
       $("refreshBtn").classList.remove("spin");
-      if (state.error) {
+      if (state.cached) {
+        $("cacheText").textContent = "无法连接 GitHub，显示 "
+          + (state.cacheTime ? relative(state.cacheTime) : "上次")
+          + "的缓存数据";
+        $("cacheBanner").classList.remove("hidden");
+        $("errorBanner").classList.add("hidden");
+      } else if (state.error) {
         $("errorText").textContent = "数据加载失败：" + state.error;
         $("errorBanner").classList.remove("hidden");
+        $("cacheBanner").classList.add("hidden");
       } else {
         $("errorBanner").classList.add("hidden");
+        $("cacheBanner").classList.add("hidden");
       }
       renderOverview();
       renderRecords();
@@ -762,6 +836,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
 
   $("refreshBtn").addEventListener("click", () => loadAll(false));
   $("retryBtn").addEventListener("click", () => loadAll(false));
+  $("cacheRetryBtn").addEventListener("click", () => loadAll(false));
   $("runBtn").addEventListener("click", runNow);
   $("openActions").addEventListener("click", () => {
     if (window.Bridge) window.Bridge.openUrl("https://github.com/" + state.repo + "/actions");

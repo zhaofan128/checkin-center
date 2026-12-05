@@ -15,7 +15,7 @@
 
 ## 安装
 
-1. 下载 `checkin-center-v1.1.apk`
+1. 下载 `checkin-center-v1.2.apk`
 2. Android 8.0+，允许“安装未知来源应用”
 3. 打开即可查看状态，**不需要 PAT**
 4. 如需在 App 里点“立即签到”：设置 → 粘贴 GitHub PAT → 保存
@@ -64,3 +64,9 @@ gradle assembleDebug
 - 修复首次加载时同步网络请求卡住 JS 线程、按钮无响应的问题
 - 改为异步 HTTP 桥接
 - 增加 `raw.gitmirror.com`、`ghproxy.net` 镜像回退，提升国内网络可用性
+
+### v1.2
+- 增加 jsDelivr CDN 数据源（`cdn.jsdelivr.net`、`fastly.jsdelivr.net`、`gcore.jsdelivr.net`）
+- 保留 GitMirror / GHProxy / GitHub 多源竞速，哪个通就用哪个
+- 本地缓存：完全连不上时显示上次成功的数据，并提示缓存时间
+- 云端每次运行后自动 purge jsDelivr 缓存，保证 CDN 数据及时更新
