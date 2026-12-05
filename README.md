@@ -16,7 +16,7 @@
 
 ## 安装
 
-1. 下载 `checkin-center-v1.4.0.apk`
+1. 下载 `checkin-center-v1.4.1.apk`
 2. Android 8.0+，允许“安装未知来源应用”
 3. 打开即可查看状态，**不需要 PAT**
 4. 如需在 App 里点“立即签到”或同步自定义站点：设置 → 粘贴 GitHub PAT → 保存
@@ -85,3 +85,7 @@ gradle assembleDebug
 - 新增“添加中转站（通用）”：输入网址→网页登录→自动抓取 token→识别 New-API 签到
 - 自定义站点加密同步到 `CHECKIN_CUSTOM_SITES` Secret，云端动态注册并每日签到
 - 支持删除/重新同步自定义站点，概览页显示云端运行状态
+
+### v1.4.1
+- 抓取 token 时同步读取用户 ID，提升部分 New-API 站点识别成功率
+- 修复加密同步在部分 WebView 环境下的类型兼容问题

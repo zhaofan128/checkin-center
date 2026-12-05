@@ -535,7 +535,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
 
   function sealSecret(value, publicKeyBase64){
     const pk = Uint8Array.from(atob(publicKeyBase64), (c) => c.charCodeAt(0));
-    const sealed = sealedBox.seal(new TextEncoder().encode(value), pk);
+    const sealed = sealedBox.seal(Uint8Array.from(new TextEncoder().encode(value)), pk);
     let binary = "";
     for (let i = 0; i < sealed.length; i += 1) binary += String.fromCharCode(sealed[i]);
     return btoa(binary);
