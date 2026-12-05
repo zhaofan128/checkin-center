@@ -280,6 +280,11 @@ input:focus{border-color:rgba(53,224,176,.55)}
         <p class="hint">输入网站首页网址，在打开的页面完成登录。App 会自动抓取登录 token 并识别 New-API 签到，不需要抓包。识别结果只会加密保存到 GitHub Secrets。</p>
         <label>网站地址</label>
         <input id="siteUrlInput" type="text" placeholder="https://example.com" autocapitalize="none" spellcheck="false">
+        <label>账号（可选，用于云端滚动 token）</label>
+        <input id="siteUserInput" type="text" placeholder="登录账号" autocapitalize="none" spellcheck="false">
+        <label>密码（可选，仅加密上传）</label>
+        <input id="sitePassInput" type="password" placeholder="登录密码" autocomplete="off">
+        <p class="hint">填写账号密码后，云端每次运行会自动登录换取新 token（滚动 token），不再依赖抓取的 token 是否过期；不填则使用登录时抓取的 token。密码只随站点列表加密写入 GitHub Secrets。</p>
         <div class="settings-actions">
           <button class="primary" id="siteLoginBtn">打开登录并识别</button>
         </div>
@@ -525,9 +530,10 @@ input:focus{border-color:rgba(53,224,176,.55)}
     box.innerHTML = customSites.map((s) => {
       const check = s.checkin_supported === false ? "签到未启用" : "签到已识别";
       const stateText = s.synced ? "已同步云端" : "未同步";
+      const roll = (s.username && s.password) ? "滚动 token 已开启" : "Token 模式";
       return '<div class="site-row"><div class="site-meta">'
         + '<div class="site-name">' + esc(s.name || s.base_url) + '</div>'
-        + '<div class="site-sub">' + esc((s.base_url || "") + " · " + check + " · " + stateText) + '</div>'
+        + '<div class="site-sub">' + esc((s.base_url || "") + " · " + check + " · " + roll + " · " + stateText) + '</div>'
         + '</div><button class="ghost" data-site-sync="' + esc(s.key) + '">同步</button>'
         + '<button class="ghost" data-site-del="' + esc(s.key) + '">删除</button></div>';
     }).join("");
@@ -554,7 +560,9 @@ input:focus{border-color:rgba(53,224,176,.55)}
       name: s.name || s.base_url,
       base_url: s.base_url,
       token: s.token,
-      user_id: s.user_id || ""
+      user_id: s.user_id || "",
+      username: s.username || "",
+      password: s.password || ""
     })));
     try {
       const keyRes = await httpRequest("GET",
@@ -589,6 +597,10 @@ input:focus{border-color:rgba(53,224,176,.55)}
     }
     const id = slugify(String(r.base_url || "").replace(/^https?:\/\//, ""));
     const key = "custom_" + id;
+    const index = customSites.findIndex((s) => s.key === key || s.id === id);
+    const existing = index >= 0 ? customSites[index] : {};
+    const username = (($("siteUserInput").value || "").trim()) || existing.username || "";
+    const password = $("sitePassInput").value || existing.password || "";
     const site = {
       id, key,
       name: r.name || id,
@@ -596,19 +608,23 @@ input:focus{border-color:rgba(53,224,176,.55)}
       token: r.token,
       user_id: r.user_id || "",
       cookies: r.cookies || "",
+      username,
+      password,
+      rolling: !!(username && password),
       checkin_supported: !!r.checkin_supported,
       checked_in: !!r.checked_in,
       synced: false
     };
-    const index = customSites.findIndex((s) => s.key === key || s.id === id);
     if (index >= 0) customSites[index] = Object.assign({}, customSites[index], site);
     else customSites.push(site);
     saveCustomSites(customSites);
+    $("sitePassInput").value = "";
+    $("siteUserInput").value = "";
     if (!NAME[key]) { PLATFORMS.push([key, site.name]); NAME[key] = site.name; }
     renderSiteList();
     renderOverview();
     switchTab("settings");
-    toast("已添加「" + site.name + "」，请点同步");
+    toast("已添加「" + site.name + "」，" + (site.rolling ? "滚动 token 已开启，" : "") + "请点同步");
   };
 
   function parseJsonl(text){

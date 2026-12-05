@@ -10,13 +10,13 @@
 - **平台状态**：WorkBuddy、TraeWork、Qoder CN/Global、MiniMax、智谱清言、SeekAI、BENST、星流公益
 - **运行记录**：每次运行每个站点的成功/已签/跳过/失败
 - **近 30 天热力图**：每天完成了多少个平台
-- **通用站点接入**：设置里输入中转站网址，网页登录后自动抓取 token、识别 New-API 签到，并加密同步到云端
+- **通用站点接入**：设置里输入中转站网址，网页登录后自动抓取 token、识别 New-API 签到，并加密同步到云端；填写账号密码可开启滚动 token
 - **一键签到**：通过 GitHub Actions API 触发一次全量签到
 - **深浅色**：当前为深色主题
 
 ## 安装
 
-1. 下载 `checkin-center-v1.4.3.apk`
+1. 下载 `checkin-center-v1.5.0.apk`
 2. Android 8.0+，允许“安装未知来源应用”
 3. 打开即可查看状态，**不需要 PAT**
 4. 如需在 App 里点“立即签到”或同步自定义站点：设置 → 粘贴 GitHub PAT → 保存
@@ -95,3 +95,8 @@ gradle assembleDebug
 
 ### v1.4.3
 - 修正 WorkBuddy 积分说明：4,800 为签到累计积分，与 App“我的积分”是两套余额
+
+### v1.5.0
+- 自定义站点支持账号密码滚动 token：云端每次运行自动登录换新 token，签到后自动登出
+- 密码只随站点列表加密写入 GitHub Secrets；不填仍使用 WebView 抓取的 token
+- App 站点列表显示“滚动 token 已开启 / Token 模式”
