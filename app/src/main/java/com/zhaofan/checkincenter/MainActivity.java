@@ -28,6 +28,7 @@ import java.util.Iterator;
 public class MainActivity extends Activity {
     private static final String PREFS = "config";
     private static final String DEFAULT_REPO = "zhaofan128/auto-checkin";
+    private static final int REQ_SITE_LOGIN = 1001;
 
     private WebView webView;
 
@@ -111,6 +112,20 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void httpPostAsync(String url, String headersJson, String body, String callbackId) {
             dispatchAsync("POST", url, headersJson, body, callbackId);
+        }
+
+        @JavascriptInterface
+        public void httpPutAsync(String url, String headersJson, String body, String callbackId) {
+            dispatchAsync("PUT", url, headersJson, body, callbackId);
+        }
+
+        @JavascriptInterface
+        public void openSiteLogin(String url) {
+            runOnUiThread(() -> {
+                Intent intent = new Intent(MainActivity.this, SiteLoginActivity.class);
+                intent.putExtra(SiteLoginActivity.EXTRA_URL, url);
+                startActivityForResult(intent, REQ_SITE_LOGIN);
+            });
         }
 
         @JavascriptInterface
@@ -217,6 +232,18 @@ public class MainActivity extends Activity {
             buffer.write(chunk, 0, read);
         }
         return buffer.toString("UTF-8");
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SITE_LOGIN && resultCode == RESULT_OK && data != null) {
+            String json = data.getStringExtra(SiteLoginActivity.EXTRA_RESULT);
+            if (json != null && webView != null) {
+                String js = "window.__siteLoginDone(" + JSONObject.quote(json) + ");";
+                webView.evaluateJavascript(js, null);
+            }
+        }
     }
 
     @Override

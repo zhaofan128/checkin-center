@@ -10,17 +10,19 @@
 - **平台状态**：WorkBuddy、TraeWork、Qoder CN/Global、MiniMax、LobsterAI、智谱清言、SeekAI、BENST、星流公益
 - **运行记录**：每次运行每个站点的成功/已签/跳过/失败
 - **近 30 天热力图**：每天完成了多少个平台
+- **通用站点接入**：设置里输入中转站网址，网页登录后自动抓取 token、识别 New-API 签到，并加密同步到云端
 - **一键签到**：通过 GitHub Actions API 触发一次全量签到
 - **深浅色**：当前为深色主题
 
 ## 安装
 
-1. 下载 `checkin-center-v1.3.1.apk`
+1. 下载 `checkin-center-v1.4.0.apk`
 2. Android 8.0+，允许“安装未知来源应用”
 3. 打开即可查看状态，**不需要 PAT**
-4. 如需在 App 里点“立即签到”：设置 → 粘贴 GitHub PAT → 保存
-   - PAT 需要 `Actions: write` 权限；经典 PAT 勾选 `repo` 即可
+4. 如需在 App 里点“立即签到”或同步自定义站点：设置 → 粘贴 GitHub PAT → 保存
+   - PAT 需要 `Actions: write` 与 `Secrets: write` 权限；经典 PAT 勾选 `repo` 即可
    - PAT 只保存在本机 SharedPreferences，不会上传
+5. 添加中转站：设置 → 添加中转站（通用） → 输入网址 → 在打开的页面登录。识别成功后点“同步”，云端会在下一次运行自动签到
 
 ## 数据来源
 
@@ -78,3 +80,8 @@ gradle assembleDebug
 
 ### v1.3.1
 - 修复 GitHub Actions 打包环境，恢复自动发布 APK
+
+### v1.4
+- 新增“添加中转站（通用）”：输入网址→网页登录→自动抓取 token→识别 New-API 签到
+- 自定义站点加密同步到 `CHECKIN_CUSTOM_SITES` Secret，云端动态注册并每日签到
+- 支持删除/重新同步自定义站点，概览页显示云端运行状态

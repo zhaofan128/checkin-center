@@ -148,6 +148,12 @@ input{width:100%;border:1px solid var(--line);border-radius:12px;padding:12px;
 input:focus{border-color:rgba(53,224,176,.55)}
 .settings-actions{display:flex;gap:9px;margin-top:14px}
 .settings-actions .primary{flex:1}
+.site-list{margin-top:12px;display:flex;flex-direction:column;gap:8px}
+.site-row{display:flex;align-items:center;gap:8px;padding:10px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+.site-row .site-meta{flex:1;min-width:0}
+.site-row .site-name{font-size:13px;color:var(--text)}
+.site-row .site-sub{font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.site-row button{font-size:11px;padding:6px 9px;border-radius:8px;margin:0}
 .hint{font-size:11px;color:var(--muted);line-height:1.6;margin:10px 0 0}
 .schedule{margin:8px 0 0;padding-left:18px;color:var(--muted);font-size:12px;
   line-height:1.9}
@@ -270,6 +276,18 @@ input:focus{border-color:rgba(53,224,176,.55)}
       </div>
 
       <div class="card settings-card">
+        <h2>添加中转站（通用）</h2>
+        <p class="hint">输入网站首页网址，在打开的页面完成登录。App 会自动抓取登录 token 并识别 New-API 签到，不需要抓包。识别结果只会加密保存到 GitHub Secrets。</p>
+        <label>网站地址</label>
+        <input id="siteUrlInput" type="text" placeholder="https://example.com" autocapitalize="none" spellcheck="false">
+        <div class="settings-actions">
+          <button class="primary" id="siteLoginBtn">打开登录并识别</button>
+        </div>
+        <div class="site-list" id="siteList"></div>
+        <p class="hint" id="siteSyncHint">新增或删除站点后需要同步到云端，云端每天才会自动签到。同步需要 PAT 具备 Secrets 写权限（经典 PAT 勾选 repo 即可）。</p>
+      </div>
+
+      <div class="card settings-card">
         <h2>自动签到</h2>
         <p class="hint">云端每天自动运行，不需要保持 App 打开：</p>
         <ul class="schedule">
@@ -295,6 +313,8 @@ input:focus{border-color:rgba(53,224,176,.55)}
 </div>
 <div class="toast" id="toast"></div>
 
+<script src="nacl.min.js"></script>
+<script src="sealedbox.js"></script>
 <script>
 (function(){
   "use strict";
@@ -305,6 +325,24 @@ input:focus{border-color:rgba(53,224,176,.55)}
     ["chatglm","智谱清言"],["seekai","SeekAI"],["benst","BENST"],["musec","星流公益"]
   ];
   const NAME = Object.fromEntries(PLATFORMS);
+  const CUSTOM_STORE = "cc_custom_sites";
+  const slugify = (v) => String(v || "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 32) || "site";
+  function loadCustomSites(){
+    try {
+      const list = JSON.parse(localStorage.getItem(CUSTOM_STORE) || "[]");
+      return Array.isArray(list) ? list.filter((s) => s && s.token && s.base_url) : [];
+    } catch(e) { return []; }
+  }
+  function saveCustomSites(list){
+    localStorage.setItem(CUSTOM_STORE, JSON.stringify(list));
+  }
+  let customSites = loadCustomSites();
+  for (const s of customSites) {
+    const key = s.key || ("custom_" + slugify(s.id || s.base_url));
+    s.key = key;
+    if (!NAME[key]) { PLATFORMS.push([key, s.name || key]); NAME[key] = s.name || key; }
+  }
   const STATUS = {
     success:{label:"成功",cls:"ok"},
     already_checked:{label:"已签",cls:"ok"},
@@ -380,6 +418,8 @@ input:focus{border-color:rgba(53,224,176,.55)}
       try {
         if (method === "GET") {
           window.Bridge.httpGetAsync(url, JSON.stringify(headers || {}), id);
+        } else if (method === "PUT") {
+          window.Bridge.httpPutAsync(url, JSON.stringify(headers || {}), body == null ? "" : body, id);
         } else {
           window.Bridge.httpPostAsync(url, JSON.stringify(headers || {}), body == null ? "" : body, id);
         }
@@ -474,6 +514,102 @@ input:focus{border-color:rgba(53,224,176,.55)}
     }
     return h;
   }
+
+  function renderSiteList(){
+    const box = $("siteList");
+    if (!box) return;
+    if (!customSites.length) {
+      box.innerHTML = '<div class="hint" style="margin-top:0">还没有添加站点</div>';
+      return;
+    }
+    box.innerHTML = customSites.map((s) => {
+      const check = s.checkin_supported === false ? "签到未启用" : "签到已识别";
+      const stateText = s.synced ? "已同步云端" : "未同步";
+      return '<div class="site-row"><div class="site-meta">'
+        + '<div class="site-name">' + esc(s.name || s.base_url) + '</div>'
+        + '<div class="site-sub">' + esc((s.base_url || "") + " · " + check + " · " + stateText) + '</div>'
+        + '</div><button class="ghost" data-site-sync="' + esc(s.key) + '">同步</button>'
+        + '<button class="ghost" data-site-del="' + esc(s.key) + '">删除</button></div>';
+    }).join("");
+  }
+
+  function sealSecret(value, publicKeyBase64){
+    const pk = Uint8Array.from(atob(publicKeyBase64), (c) => c.charCodeAt(0));
+    const sealed = sealedBox.seal(new TextEncoder().encode(value), pk);
+    let binary = "";
+    for (let i = 0; i < sealed.length; i += 1) binary += String.fromCharCode(sealed[i]);
+    return btoa(binary);
+  }
+
+  async function syncCustomSites(){
+    if (!customSites.length) { toast("还没有可同步的站点"); return; }
+    if (!state.hasPat) {
+      switchTab("settings");
+      $("patInput").focus();
+      toast("请先保存 GitHub PAT");
+      return;
+    }
+    const payload = JSON.stringify(customSites.map((s) => ({
+      id: s.id || slugify(s.base_url),
+      name: s.name || s.base_url,
+      base_url: s.base_url,
+      token: s.token,
+      user_id: s.user_id || ""
+    })));
+    try {
+      const keyRes = await httpRequest("GET",
+        "https://api.github.com/repos/" + state.repo + "/actions/secrets/public-key", ghHeaders());
+      if (keyRes.status !== 200) throw new Error("获取公钥失败 HTTP " + keyRes.status);
+      let keyData;
+      try { keyData = JSON.parse(keyRes.body || "{}"); } catch(e) { keyData = {}; }
+      if (!keyData.key || !keyData.key_id) throw new Error("公钥响应不完整");
+      const res = await httpRequest("PUT",
+        "https://api.github.com/repos/" + state.repo + "/actions/secrets/CHECKIN_CUSTOM_SITES",
+        Object.assign(ghHeaders(), {"Content-Type":"application/json"}),
+        JSON.stringify({encrypted_value: sealSecret(payload, keyData.key), key_id: keyData.key_id}));
+      if (res.status !== 201 && res.status !== 204) {
+        throw new Error("写入 Secret 失败 HTTP " + res.status + " "
+          + String(res.body || res.error || "").slice(0, 120));
+      }
+      customSites = customSites.map((s) => Object.assign({}, s, {synced:true}));
+      saveCustomSites(customSites);
+      renderSiteList();
+      toast("已同步到云端，下次云端运行自动签到");
+    } catch(e) {
+      toast("同步失败：" + (e && e.message ? e.message : e));
+    }
+  }
+
+  window.__siteLoginDone = function(raw){
+    let r;
+    try { r = JSON.parse(raw); } catch(e) { return; }
+    if (!r || !r.ok) {
+      toast((r && (r.message || r.reason)) || "识别失败");
+      return;
+    }
+    const id = slugify(String(r.base_url || "").replace(/^https?:\/\//, ""));
+    const key = "custom_" + id;
+    const site = {
+      id, key,
+      name: r.name || id,
+      base_url: r.base_url,
+      token: r.token,
+      user_id: r.user_id || "",
+      cookies: r.cookies || "",
+      checkin_supported: !!r.checkin_supported,
+      checked_in: !!r.checked_in,
+      synced: false
+    };
+    const index = customSites.findIndex((s) => s.key === key || s.id === id);
+    if (index >= 0) customSites[index] = Object.assign({}, customSites[index], site);
+    else customSites.push(site);
+    saveCustomSites(customSites);
+    if (!NAME[key]) { PLATFORMS.push([key, site.name]); NAME[key] = site.name; }
+    renderSiteList();
+    renderOverview();
+    switchTab("settings");
+    toast("已添加「" + site.name + "」，请点同步");
+  };
 
   function parseJsonl(text){
     return String(text||"").split(/\r?\n/).filter(Boolean).map((line) => {
@@ -635,8 +771,11 @@ input:focus{border-color:rgba(53,224,176,.55)}
       const meta = e ? (STATUS[e.checkin_status] || STATUS.unknown) : {label:"未运行",cls:"unk"};
       const pts = pointsText(e);
       const time = e ? (isToday ? "今天 " + bjClock(e.timestamp) : bjShort(e.timestamp)) : "暂无记录";
-      const msg = e ? String(e.message || "") : "还没有运行记录";
-      const note = key === "workbuddy" ? "CodeBuddy 签到（积分独立）；" : "";
+      const site = key.startsWith("custom_") ? customSites.find((s) => s.key === key) : null;
+      const msg = e ? String(e.message || "")
+        : (site ? (site.synced ? "已同步云端，等待首次运行" : "尚未同步到云端") : "还没有运行记录");
+      const note = key === "workbuddy" ? "CodeBuddy 签到（积分独立）；"
+        : (site ? "自定义站点；" : "");
       return '<div class="platform-card ' + meta.cls + (isToday ? "" : " stale") + '">'
         + '<div class="pc-top"><div class="pc-name">' + esc(name) + '</div>'
         + '<span class="badge ' + meta.cls + '">' + esc(meta.label) + '</span></div>'
@@ -716,6 +855,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
       $("repoInput").value = state.repo;
       $("patInput").value = "";
       $("patInput").placeholder = state.hasPat ? "已保存，留空不修改" : "粘贴 GitHub PAT";
+      renderSiteList();
     }
   }
 
@@ -871,6 +1011,40 @@ input:focus{border-color:rgba(53,224,176,.55)}
     $("patInput").placeholder = "粘贴 GitHub PAT";
     toast("已清除 PAT");
   });
+  $("siteLoginBtn").addEventListener("click", () => {
+    const url = $("siteUrlInput").value.trim();
+    if (!url) {
+      $("siteUrlInput").focus();
+      toast("请输入网站地址");
+      return;
+    }
+    if (!window.Bridge || !window.Bridge.openSiteLogin) {
+      toast("请在 App 内使用此功能");
+      return;
+    }
+    toast("正在打开登录页…");
+    window.Bridge.openSiteLogin(url);
+  });
+  $("siteList").addEventListener("click", (event) => {
+    const target = event.target;
+    if (!target || !target.getAttribute) return;
+    const syncKey = target.getAttribute("data-site-sync");
+    const delKey = target.getAttribute("data-site-del");
+    if (syncKey) {
+      syncCustomSites();
+      return;
+    }
+    if (delKey) {
+      customSites = customSites.filter((s) => s.key !== delKey);
+      saveCustomSites(customSites);
+      const index = PLATFORMS.findIndex((p) => p[0] === delKey);
+      if (index >= 0) PLATFORMS.splice(index, 1);
+      delete NAME[delKey];
+      renderSiteList();
+      renderOverview();
+      toast("已删除，请重新同步云端");
+    }
+  });
   document.querySelectorAll(".bottom-nav button").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
@@ -892,6 +1066,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
   state.repo = cfg.repo || DEFAULT_REPO;
   state.hasPat = !!cfg.hasPat;
   $("repoInput").value = state.repo;
+  renderSiteList();
   loadAll(false);
 })();
 </script>
