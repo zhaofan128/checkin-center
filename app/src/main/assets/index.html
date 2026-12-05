@@ -774,7 +774,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
       const site = key.startsWith("custom_") ? customSites.find((s) => s.key === key) : null;
       const msg = e ? String(e.message || "")
         : (site ? (site.synced ? "已同步云端，等待首次运行" : "尚未同步到云端") : "还没有运行记录");
-      const note = key === "workbuddy" ? "CodeBuddy 签到（积分独立）；"
+      const note = key === "workbuddy" ? "签到累计积分与 App 我的积分为两套余额；"
         : (site ? "自定义站点；" : "");
       return '<div class="platform-card ' + meta.cls + (isToday ? "" : " stale") + '">'
         + '<div class="pc-top"><div class="pc-name">' + esc(name) + '</div>'

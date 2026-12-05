@@ -16,7 +16,7 @@
 
 ## 安装
 
-1. 下载 `checkin-center-v1.4.2.apk`
+1. 下载 `checkin-center-v1.4.3.apk`
 2. Android 8.0+，允许“安装未知来源应用”
 3. 打开即可查看状态，**不需要 PAT**
 4. 如需在 App 里点“立即签到”或同步自定义站点：设置 → 粘贴 GitHub PAT → 保存
@@ -92,3 +92,6 @@ gradle assembleDebug
 
 ### v1.4.2
 - 移除已不可用的有道（LobsterAI）站点，云端与 App 同步下线
+
+### v1.4.3
+- 修正 WorkBuddy 积分说明：4,800 为签到累计积分，与 App“我的积分”是两套余额
