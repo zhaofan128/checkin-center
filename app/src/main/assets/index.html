@@ -451,13 +451,14 @@ input:focus{border-color:rgba(53,224,176,.55)}
   }
 
   async function fetchHistory(file){
+    const stamp = "?t=" + Date.now();
     const urls = [
-      "https://cdn.jsdelivr.net/gh/" + state.repo + "@main/history/" + file,
-      "https://fastly.jsdelivr.net/gh/" + state.repo + "@main/history/" + file,
-      "https://gcore.jsdelivr.net/gh/" + state.repo + "@main/history/" + file,
-      "https://raw.gitmirror.com/" + state.repo + "/main/history/" + file,
-      "https://ghproxy.net/https://raw.githubusercontent.com/" + state.repo + "/main/history/" + file,
-      "https://raw.githubusercontent.com/" + state.repo + "/main/history/" + file
+      "https://cdn.jsdelivr.net/gh/" + state.repo + "@main/history/" + file + stamp,
+      "https://fastly.jsdelivr.net/gh/" + state.repo + "@main/history/" + file + stamp,
+      "https://gcore.jsdelivr.net/gh/" + state.repo + "@main/history/" + file + stamp,
+      "https://raw.gitmirror.com/" + state.repo + "/main/history/" + file + stamp,
+      "https://ghproxy.net/https://raw.githubusercontent.com/" + state.repo + "/main/history/" + file + stamp,
+      "https://raw.githubusercontent.com/" + state.repo + "/main/history/" + file + stamp
     ];
     const attempts = urls.map(async (url) => {
       const res = await httpRequest("GET", url);
@@ -986,12 +987,13 @@ input:focus{border-color:rgba(53,224,176,.55)}
       clearInterval(state.runTimer);
       $("runBtn").disabled = false;
       if (run.conclusion === "success") {
-        setRunStatus("运行完成 ✓ 正在刷新数据…", "ok");
+        setRunStatus("运行完成 ✓ 云端数据同步中…", "ok");
         toast("签到完成");
       } else {
-        setRunStatus("运行结束：" + run.conclusion, run.conclusion === "success" ? "ok" : "err");
+        setRunStatus("运行结束：部分站点未成功，云端数据同步中…", "skip");
       }
-      setTimeout(() => loadAll(true), 1500);
+      setTimeout(() => loadAll(true), 12000);
+      setTimeout(() => loadAll(true), 35000);
     } else {
       setRunStatus("运行中… #" + run.run_number + "（" + run.status + "）", "");
     }
