@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070d18">
+<title>签到中心</title>
+<style>
+:root{
+  --bg:#070d18; --card:#0f1a2c; --card2:#122138; --line:#1d2c45;
+  --text:#e9f0ff; --muted:#8fa4c4; --mint:#35e0b0; --blue:#5aa7ff;
+  --red:#ff6b7a; --amber:#ffc857; --violet:#b28dff;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+body{min-height:100vh;background:
+  radial-gradient(900px 500px at 15% -10%,rgba(53,224,176,.13),transparent 60%),
+  radial-gradient(700px 400px at 110% 10%,rgba(90,167,255,.12),transparent 55%),
+  var(--bg);}
+.app{max-width:720px;margin:0 auto;padding:16px 16px 96px;
+  padding-top:calc(16px + env(safe-area-inset-top));}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:6px 2px 16px}
+.brand{display:flex;align-items:center;gap:12px;min-width:0}
+.logo{width:44px;height:44px;border-radius:14px;flex:none;
+  background:linear-gradient(145deg,#153a4d,#0d2233);
+  border:1px solid rgba(53,224,176,.35);display:grid;place-items:center;
+  color:var(--mint);font-size:22px;font-weight:800;
+  box-shadow:0 0 24px rgba(53,224,176,.18)}
+h1{font-size:20px;margin:0;letter-spacing:.5px}
+.repo-label{font-size:11px;color:var(--muted);margin:3px 0 0;max-width:200px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.icon-btn{width:42px;height:42px;border-radius:14px;border:1px solid var(--line);
+  background:rgba(18,33,56,.8);color:var(--text);font-size:20px;
+  display:grid;place-items:center;transition:.2s}
+.icon-btn:active{transform:scale(.94)}
+.icon-btn.spin{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.card{background:linear-gradient(155deg,rgba(20,36,60,.92),rgba(12,22,38,.94));
+  border:1px solid var(--line);border-radius:20px;
+  box-shadow:0 12px 34px rgba(0,0,0,.28)}
+.banner{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:12px 14px;border-radius:14px;margin-bottom:12px;font-size:13px;
+  background:rgba(255,107,122,.12);border:1px solid rgba(255,107,122,.35);
+  color:#ffd5da}
+.banner button{border:0;background:rgba(255,255,255,.1);color:#fff;
+  padding:6px 12px;border-radius:9px;font-size:12px}
+.hidden{display:none!important}
+.hero{position:relative;padding:18px;margin-bottom:18px;overflow:hidden}
+.hero:after{content:"";position:absolute;width:220px;height:220px;right:-90px;top:-110px;
+  background:radial-gradient(circle,rgba(53,224,176,.2),transparent 65%);
+  pointer-events:none}
+.hero-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pill{font-size:11px;padding:4px 9px;border-radius:20px;
+  background:rgba(53,224,176,.12);color:var(--mint);
+  border:1px solid rgba(53,224,176,.28);letter-spacing:.5px}
+.muted{color:var(--muted);font-size:12px}
+.hero-main{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;
+  margin:16px 0 14px}
+.hero-num{font-size:48px;line-height:.95;font-weight:800;letter-spacing:-1px}
+.hero-total{font-size:20px;color:var(--muted);font-weight:600;margin-left:2px}
+.hero-label{font-size:12px;color:var(--muted);margin-top:7px}
+.hero-points{text-align:right}
+.pts{font-size:24px;font-weight:800;color:var(--mint);letter-spacing:-.5px}
+.progress{height:7px;border-radius:8px;background:rgba(255,255,255,.07);overflow:hidden}
+.progress>div{height:100%;width:0;border-radius:8px;
+  background:linear-gradient(90deg,var(--mint),var(--blue));transition:width .6s ease}
+.hero-actions{display:flex;gap:10px;margin-top:16px}
+button{font-family:inherit;cursor:pointer}
+.primary{border:0;border-radius:13px;padding:12px 18px;font-size:14px;font-weight:700;
+  color:#041411;background:linear-gradient(135deg,var(--mint),#7ff0c8);
+  box-shadow:0 8px 24px rgba(53,224,176,.22);flex:1}
+.primary:active{transform:scale(.98)}
+.ghost{border:1px solid var(--line);border-radius:13px;padding:12px 16px;
+  font-size:13px;color:var(--text);background:rgba(255,255,255,.03)}
+.ghost:active{background:rgba(255,255,255,.07)}
+.ghost.wide{width:100%;margin-top:10px}
+.run-status{margin-top:12px;padding:10px 12px;border-radius:12px;font-size:12px;
+  background:rgba(90,167,255,.1);border:1px solid rgba(90,167,255,.25);color:#cfe3ff}
+.run-status.err{background:rgba(255,107,122,.1);border-color:rgba(255,107,122,.3);color:#ffd5da}
+.run-status.ok{background:rgba(53,224,176,.1);border-color:rgba(53,224,176,.3);color:#c9ffed}
+.section-head{display:flex;align-items:center;justify-content:space-between;
+  margin:20px 2px 10px}
+.section-head h2{font-size:15px;margin:0;letter-spacing:.4px}
+.platform-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.platform-card{position:relative;padding:13px 13px 12px;border-radius:16px;
+  background:linear-gradient(160deg,rgba(19,34,56,.9),rgba(11,20,34,.94));
+  border:1px solid var(--line);overflow:hidden;animation:rise .35s ease both}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.platform-card:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;
+  background:var(--line)}
+.platform-card.ok:before{background:var(--mint)}
+.platform-card.err:before{background:var(--red)}
+.platform-card.skip:before{background:var(--amber)}
+.platform-card.unk:before{background:#43526b}
+.pc-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pc-name{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}
+.badge{font-size:10px;padding:3px 7px;border-radius:20px;flex:none;
+  border:1px solid transparent;letter-spacing:.3px}
+.badge.ok{color:var(--mint);background:rgba(53,224,176,.1);border-color:rgba(53,224,176,.25)}
+.badge.err{color:var(--red);background:rgba(255,107,122,.1);border-color:rgba(255,107,122,.25)}
+.badge.skip{color:var(--amber);background:rgba(255,200,87,.1);border-color:rgba(255,200,87,.25)}
+.badge.unk{color:var(--muted);background:rgba(143,164,196,.08);border-color:rgba(143,164,196,.2)}
+.pc-points{font-size:15px;font-weight:800;color:var(--mint);margin-top:9px;
+  min-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pc-points.dim{color:var(--muted);font-weight:600;font-size:12px}
+.pc-msg{font-size:11px;color:var(--muted);line-height:1.45;margin-top:5px;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  min-height:31px}
+.pc-time{font-size:10px;color:#637899;margin-top:7px}
+.platform-card.stale{opacity:.78}
+.empty{padding:22px 14px;text-align:center;color:var(--muted);font-size:13px;
+  border:1px dashed var(--line);border-radius:16px}
+.heatmap-card{padding:14px}
+.heatmap{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.heat-cell{aspect-ratio:1;border-radius:5px;background:rgba(255,255,255,.05);
+  border:1px solid rgba(255,255,255,.035)}
+.heat-cell.l1{background:rgba(53,224,176,.18)}
+.heat-cell.l2{background:rgba(53,224,176,.35)}
+.heat-cell.l3{background:rgba(53,224,176,.56)}
+.heat-cell.l4{background:rgba(53,224,176,.82)}
+.heat-cell.today{box-shadow:0 0 0 1.5px var(--mint)}
+.heat-legend{display:flex;align-items:center;justify-content:flex-end;gap:5px;
+  margin-top:10px;font-size:10px;color:var(--muted)}
+.heat-legend i{width:11px;height:11px;border-radius:3px;display:inline-block}
+.records{display:flex;flex-direction:column;gap:10px}
+.record{padding:13px 14px;border-radius:16px;background:rgba(16,29,49,.82);
+  border:1px solid var(--line)}
+.record-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.record-time{font-size:12px;font-weight:700}
+.record-sum{font-size:10px;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}
+.chip{font-size:10px;padding:3px 7px;border-radius:8px;background:rgba(255,255,255,.04);
+  color:var(--muted);border:1px solid rgba(255,255,255,.05)}
+.chip.ok{color:var(--mint);background:rgba(53,224,176,.08);border-color:rgba(53,224,176,.18)}
+.chip.err{color:var(--red);background:rgba(255,107,122,.08);border-color:rgba(255,107,122,.2)}
+.chip.skip{color:var(--amber);background:rgba(255,200,87,.07);border-color:rgba(255,200,87,.16)}
+.settings-card{padding:18px;margin-bottom:12px}
+.settings-card h2{font-size:15px;margin:0 0 12px}
+.settings-card label{display:block;font-size:12px;color:var(--muted);margin:12px 0 6px}
+input{width:100%;border:1px solid var(--line);border-radius:12px;padding:12px;
+  background:rgba(7,13,24,.7);color:var(--text);font-size:14px;outline:none}
+input:focus{border-color:rgba(53,224,176,.55)}
+.settings-actions{display:flex;gap:9px;margin-top:14px}
+.settings-actions .primary{flex:1}
+.hint{font-size:11px;color:var(--muted);line-height:1.6;margin:10px 0 0}
+.schedule{margin:8px 0 0;padding-left:18px;color:var(--muted);font-size:12px;
+  line-height:1.9}
+.schedule b{color:var(--text)}
+.bottom-nav{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:100%;
+  max-width:720px;display:flex;padding:8px 16px calc(8px + env(safe-area-inset-bottom));
+  background:rgba(7,13,24,.86);backdrop-filter:blur(18px);
+  border-top:1px solid rgba(29,44,69,.8);z-index:20}
+.bottom-nav button{flex:1;border:0;background:transparent;color:var(--muted);
+  font-size:11px;display:flex;flex-direction:column;align-items:center;gap:3px;
+  padding:7px 0;border-radius:12px}
+.bottom-nav button span{font-size:18px;line-height:1}
+.bottom-nav button.active{color:var(--mint)}
+.tab-panel{display:none;animation:fade .25s ease}
+.tab-panel.active{display:block}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.toast{position:fixed;left:50%;bottom:88px;transform:translate(-50%,12px);
+  max-width:88%;padding:10px 16px;border-radius:12px;background:#16263f;
+  color:var(--text);font-size:12px;border:1px solid var(--line);
+  opacity:0;pointer-events:none;transition:.25s;z-index:50;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.skeleton{height:112px;border-radius:16px;
+  background:linear-gradient(90deg,rgba(255,255,255,.04),rgba(255,255,255,.08),rgba(255,255,255,.04));
+  background-size:200% 100%;animation:shimmer 1.2s infinite}
+@keyframes shimmer{to{background-position:-200% 0}}
+@media(min-width:560px){.platform-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">✓</div>
+      <div>
+        <h1>签到中心</h1>
+        <p class="repo-label" id="repoLabel">zhaofan128/auto-checkin</p>
+      </div>
+    </div>
+    <button class="icon-btn" id="refreshBtn" aria-label="刷新">↻</button>
+  </header>
+
+  <main>
+    <section class="tab-panel active" id="tab-overview">
+      <div class="banner hidden" id="errorBanner">
+        <span id="errorText"></span>
+        <button id="retryBtn">重试</button>
+      </div>
+
+      <div class="card hero">
+        <div class="hero-top">
+          <span class="pill">今日概览</span>
+          <span class="muted" id="lastRun">今日未运行</span>
+        </div>
+        <div class="hero-main">
+          <div>
+            <div class="hero-num"><span id="doneCount">0</span><span class="hero-total">/12</span></div>
+            <div class="hero-label">今日已签到</div>
+          </div>
+          <div class="hero-points">
+            <div class="pts" id="pointsToday">+0</div>
+            <div class="hero-label">清言积分</div>
+          </div>
+        </div>
+        <div class="progress"><div id="progressBar"></div></div>
+        <div class="hero-actions">
+          <button class="primary" id="runBtn">立即签到</button>
+          <button class="ghost" id="openActions">Actions</button>
+        </div>
+        <div class="run-status hidden" id="runStatus"></div>
+      </div>
+
+      <div class="section-head">
+        <h2>平台状态</h2>
+        <span class="muted" id="updatedAt"></span>
+      </div>
+      <div class="platform-grid" id="platformGrid"></div>
+
+      <div class="section-head">
+        <h2>近 30 天</h2>
+        <span class="muted">每日完成平台数</span>
+      </div>
+      <div class="card heatmap-card">
+        <div class="heatmap" id="heatmap"></div>
+        <div class="heat-legend">
+          <span>少</span>
+          <i style="background:rgba(255,255,255,.05)"></i>
+          <i style="background:rgba(53,224,176,.18)"></i>
+          <i style="background:rgba(53,224,176,.35)"></i>
+          <i style="background:rgba(53,224,176,.56)"></i>
+          <i style="background:rgba(53,224,176,.82)"></i>
+          <span>多</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-panel" id="tab-records">
+      <div class="section-head">
+        <h2>运行记录</h2>
+        <span class="muted">最近 20 次</span>
+      </div>
+      <div class="records" id="recordsList"></div>
+    </section>
+
+    <section class="tab-panel" id="tab-settings">
+      <div class="card settings-card">
+        <h2>连接</h2>
+        <label>GitHub 仓库</label>
+        <input id="repoInput" type="text" placeholder="zhaofan128/auto-checkin" autocapitalize="none" spellcheck="false">
+        <label>GitHub PAT（仅用于触发签到）</label>
+        <input id="patInput" type="password" placeholder="已保存，留空不修改" autocomplete="off">
+        <div class="settings-actions">
+          <button class="primary" id="saveBtn">保存</button>
+          <button class="ghost" id="clearPatBtn">清除 PAT</button>
+        </div>
+        <p class="hint">查看状态不需要 PAT。触发签到需要 GitHub PAT 的 Actions 写权限；PAT 只保存在本机，App 不会上传。</p>
+      </div>
+
+      <div class="card settings-card">
+        <h2>自动签到</h2>
+        <p class="hint">云端每天自动运行，不需要保持 App 打开：</p>
+        <ul class="schedule">
+          <li><b>02:02 / 02:12</b> 抢神秘小站名额</li>
+          <li><b>06:20 / 09:10 / 13:30</b> 全量签到</li>
+          <li><b>10:15</b> Qoder 专项</li>
+        </ul>
+      </div>
+
+      <div class="card settings-card">
+        <h2>关于</h2>
+        <p class="hint">数据来自公开仓库的 history 文件；平台 token 全部保存在 GitHub Secrets，App 不接触。</p>
+        <button class="ghost wide" id="openRepo">打开 GitHub 仓库</button>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <button data-tab="overview" class="active"><span>◈</span>概览</button>
+    <button data-tab="records"><span>≣</span>记录</button>
+    <button data-tab="settings"><span>⚙</span>设置</button>
+  </nav>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  const DEFAULT_REPO = "zhaofan128/auto-checkin";
+  const PLATFORMS = [
+    ["workbuddy","WorkBuddy"],["traework","TraeWork"],["qoder_cn","Qoder CN"],
+    ["qoder_global","Qoder Global"],["minimax","MiniMax"],["lobsterai","LobsterAI"],
+    ["chatglm","智谱清言"],["aiaiai","AIAIAI"],["kemeng","可萌"],
+    ["seekai","SeekAI"],["benst","BENST"],["musec","星流公益"]
+  ];
+  const NAME = Object.fromEntries(PLATFORMS);
+  const STATUS = {
+    success:{label:"成功",cls:"ok"},
+    already_checked:{label:"已签",cls:"ok"},
+    failed:{label:"失败",cls:"err"},
+    skipped:{label:"跳过",cls:"skip"},
+    unknown:{label:"未知",cls:"unk"},
+    "成功":{label:"成功",cls:"ok"},"已签到":{label:"已签",cls:"ok"},
+    "跳过":{label:"跳过",cls:"skip"},"失败":{label:"失败",cls:"err"}
+  };
+  const state = {
+    repo: DEFAULT_REPO, hasPat: false, events: [], musec: [], runs: [],
+    loading: false, error: null, lastUpdate: null, runTimer: null, dispatchAt: 0
+  };
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => (
+    {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]
+  ));
+  const pad = (n) => String(n).padStart(2,"0");
+
+  function toast(message){
+    const el = $("toast");
+    el.textContent = message;
+    el.classList.add("show");
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => el.classList.remove("show"), 2400);
+  }
+
+  function bridgeGetConfig(){
+    if (window.Bridge) {
+      try { return JSON.parse(window.Bridge.getConfig()); } catch(e) {}
+    }
+    return {
+      repo: localStorage.getItem("preview_repo") || DEFAULT_REPO,
+      hasPat: !!localStorage.getItem("preview_pat")
+    };
+  }
+
+  function bridgeSaveConfig(repo, pat){
+    if (window.Bridge) {
+      return JSON.parse(window.Bridge.saveConfig(repo, pat || ""));
+    }
+    localStorage.setItem("preview_repo", repo);
+    if (pat) localStorage.setItem("preview_pat", pat);
+    return bridgeGetConfig();
+  }
+
+  function bridgeClearPat(){
+    if (window.Bridge) return JSON.parse(window.Bridge.clearPat());
+    localStorage.removeItem("preview_pat");
+    return bridgeGetConfig();
+  }
+
+  async function httpRequest(method, url, headers, body){
+    headers = headers || {};
+    if (window.Bridge) {
+      const raw = method === "GET"
+        ? window.Bridge.httpGet(url, JSON.stringify(headers))
+        : window.Bridge.httpPost(url, JSON.stringify(headers), body == null ? "" : body);
+      try { return JSON.parse(raw); } catch(e) { return {status:0,error:"bad bridge response"}; }
+    }
+    try {
+      const res = await fetch(url, {
+        method, headers,
+        body: method === "GET" ? undefined : body
+      });
+      return {status:res.status, body:await res.text()};
+    } catch(e) {
+      return {status:0, error:String(e)};
+    }
+  }
+
+  function ghHeaders(){
+    const h = {"Accept":"application/vnd.github+json"};
+    if (!window.Bridge) {
+      const pat = localStorage.getItem("preview_pat");
+      if (pat) h["Authorization"] = "Bearer " + pat;
+    }
+    return h;
+  }
+
+  function parseJsonl(text){
+    return String(text||"").split(/\r?\n/).filter(Boolean).map((line) => {
+      try { return JSON.parse(line); } catch(e) { return null; }
+    }).filter(Boolean);
+  }
+
+  function parseMusec(text){
+    return String(text||"").split(/\r?\n/).filter(Boolean).map((line) => {
+      const parts = line.split(" | ");
+      if (parts.length < 3) return null;
+      const timestamp = parts[0];
+      const name = parts[1];
+      const status = parts[2];
+      const message = parts.slice(3).join(" | ");
+      const dollars = message.match(/\$([\d.]+)/);
+      return {
+        timestamp, platform:"musec", platform_name:name,
+        account_key:"musec:default", checkin_status:status, message,
+        points_gained:(status === "success" && dollars) ? Number(dollars[1]) : null,
+        points_unit:"$"
+      };
+    }).filter(Boolean);
+  }
+
+  function parseRunLog(text){
+    return String(text||"").split(/\r?\n/).filter(Boolean).map((line) => {
+      const cut = line.indexOf(" | ");
+      if (cut < 0) return null;
+      const time = line.slice(0, cut);
+      const rest = line.slice(cut + 3).trim();
+      const items = rest.split(/\s+/).filter(Boolean).map((token) => {
+        const i = token.indexOf(":");
+        if (i < 0) return null;
+        const key = token.slice(0, i);
+        const raw = token.slice(i + 1);
+        const meta = STATUS[raw] || {label:raw,cls:"unk"};
+        return {key, name:NAME[key] || key, status:meta.label, cls:meta.cls};
+      }).filter(Boolean);
+      return {time, items};
+    }).filter(Boolean);
+  }
+
+  function allEvents(){
+    return state.events.concat(state.musec).sort((a,b) =>
+      new Date(a.timestamp) - new Date(b.timestamp));
+  }
+
+  function bjDate(value){
+    const d = new Date(value);
+    if (isNaN(d)) return "";
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone:"Asia/Shanghai", year:"numeric", month:"2-digit", day:"2-digit"
+    }).format(d);
+  }
+
+  function bjClock(value){
+    const d = new Date(value);
+    if (isNaN(d)) return "";
+    return new Intl.DateTimeFormat("zh-CN", {
+      timeZone:"Asia/Shanghai", hour:"2-digit", minute:"2-digit", hour12:false
+    }).format(d);
+  }
+
+  function bjShort(value){
+    const d = new Date(value);
+    if (isNaN(d)) return "";
+    return new Intl.DateTimeFormat("zh-CN", {
+      timeZone:"Asia/Shanghai", month:"2-digit", day:"2-digit",
+      hour:"2-digit", minute:"2-digit", hour12:false
+    }).format(d);
+  }
+
+  function relative(value){
+    const d = new Date(value);
+    if (isNaN(d)) return "";
+    const diff = Date.now() - d.getTime();
+    if (diff < 60000) return "刚刚";
+    if (diff < 3600000) return Math.floor(diff/60000) + " 分钟前";
+    if (diff < 86400000) return Math.floor(diff/3600000) + " 小时前";
+    return Math.floor(diff/86400000) + " 天前";
+  }
+
+  function compact(num){
+    if (typeof num !== "number") return "";
+    if (Math.abs(num) >= 1000000) return (num/1000000).toFixed(1).replace(/\.0$/,"") + "M";
+    if (Math.abs(num) >= 100000) return Math.round(num/1000) + "K";
+    if (Number.isInteger(num)) return num.toLocaleString("en-US");
+    return num.toFixed(2).replace(/\.?0+$/,"");
+  }
+
+  function latestEvent(key){
+    let best = null;
+    for (const e of allEvents()) {
+      if (e.platform !== key && !(key === "musec" && e.account_key === "musec:default")) continue;
+      if (!best || new Date(e.timestamp) > new Date(best.timestamp)) best = e;
+    }
+    return best;
+  }
+
+  function todayEvent(key){
+    const today = bjDate(new Date());
+    let best = null;
+    for (const e of allEvents()) {
+      if (e.platform !== key && !(key === "musec" && e.account_key === "musec:default")) continue;
+      if (bjDate(e.timestamp) !== today) continue;
+      if (!best || new Date(e.timestamp) > new Date(best.timestamp)) best = e;
+    }
+    return best;
+  }
+
+  function pointsText(e){
+    if (!e) return "";
+    if (e.points_unit === "$") {
+      if (e.points_gained != null) return "+$" + Number(e.points_gained).toFixed(2);
+      const m = String(e.message||"").match(/\$[\d.]+/);
+      return m ? m[0] : "";
+    }
+    if (e.points_gained != null) {
+      return "+" + compact(e.points_gained) + (e.points_unit ? " " + e.points_unit : "");
+    }
+    if (e.points_current != null) {
+      return "当前 " + compact(e.points_current) + (e.points_unit ? " " + e.points_unit : "");
+    }
+    return "";
+  }
+
+  function renderOverview(){
+    const today = bjDate(new Date());
+    const todayEvents = allEvents().filter((e) => bjDate(e.timestamp) === today);
+    let done = 0;
+    let points = 0;
+    for (const p of PLATFORMS) {
+      const e = todayEvent(p[0]);
+      if (e && (e.checkin_status === "success" || e.checkin_status === "already_checked")) done += 1;
+    }
+    for (const e of todayEvents) {
+      if (typeof e.points_gained === "number" && e.points_unit === "积分") {
+        points += e.points_gained;
+      }
+    }
+    $("doneCount").textContent = String(done);
+    $("pointsToday").textContent = "+" + compact(points);
+    $("progressBar").style.width = Math.min(100, done / PLATFORMS.length * 100) + "%";
+    const last = todayEvents.length
+      ? todayEvents.reduce((a,b) => new Date(a.timestamp) > new Date(b.timestamp) ? a : b)
+      : null;
+    $("lastRun").textContent = last ? "最近 " + bjClock(last.timestamp) : "今日未运行";
+
+    const grid = $("platformGrid");
+    grid.innerHTML = PLATFORMS.map(([key,name]) => {
+      const e = todayEvent(key) || latestEvent(key);
+      const isToday = e && bjDate(e.timestamp) === today;
+      const meta = e ? (STATUS[e.checkin_status] || STATUS.unknown) : {label:"未运行",cls:"unk"};
+      const pts = pointsText(e);
+      const time = e ? (isToday ? "今天 " + bjClock(e.timestamp) : bjShort(e.timestamp)) : "暂无记录";
+      const msg = e ? String(e.message || "") : "还没有运行记录";
+      return '<div class="platform-card ' + meta.cls + (isToday ? "" : " stale") + '">'
+        + '<div class="pc-top"><div class="pc-name">' + esc(name) + '</div>'
+        + '<span class="badge ' + meta.cls + '">' + esc(meta.label) + '</span></div>'
+        + '<div class="pc-points' + (pts ? "" : " dim") + '">' + esc(pts || (e ? "无积分变化" : "—")) + '</div>'
+        + '<div class="pc-msg">' + esc(msg) + '</div>'
+        + '<div class="pc-time">' + esc(time) + '</div>'
+        + '</div>';
+    }).join("");
+
+    renderHeatmap();
+    $("repoLabel").textContent = state.repo;
+    $("updatedAt").textContent = state.lastUpdate
+      ? "更新于 " + bjClock(state.lastUpdate) : "";
+  }
+
+  function renderHeatmap(){
+    const map = {};
+    for (const e of allEvents()) {
+      const date = bjDate(e.timestamp);
+      if (!date) continue;
+      if (e.checkin_status !== "success" && e.checkin_status !== "already_checked") continue;
+      if (!map[date]) map[date] = new Set();
+      map[date].add(e.platform === "musec" ? "musec" : e.platform);
+    }
+    const cells = [];
+    const today = bjDate(new Date());
+    for (let i = 29; i >= 0; i -= 1) {
+      const date = bjDate(new Date(Date.now() - i * 86400000));
+      const count = map[date] ? map[date].size : 0;
+      let level = "";
+      if (count >= 10) level = "l4";
+      else if (count >= 7) level = "l3";
+      else if (count >= 4) level = "l2";
+      else if (count >= 1) level = "l1";
+      cells.push('<div class="heat-cell ' + level + (date === today ? " today" : "")
+        + '" title="' + esc(date + " · " + count + " 个平台") + '"></div>');
+    }
+    $("heatmap").innerHTML = cells.join("");
+  }
+
+  function renderRecords(){
+    const records = state.runs.map((r) => ({time:r.time, items:r.items}));
+    for (const m of state.musec) {
+      const meta = STATUS[m.checkin_status] || STATUS.unknown;
+      records.push({time:m.timestamp, items:[{name:"星流公益", status:meta.label, cls:meta.cls}]});
+    }
+    records.sort((a,b) => new Date(b.time) - new Date(a.time));
+    const list = $("recordsList");
+    if (!records.length) {
+      list.innerHTML = '<div class="empty">还没有运行记录</div>';
+      return;
+    }
+    list.innerHTML = records.slice(0, 20).map((r) => {
+      const ok = r.items.filter((i) => i.cls === "ok").length;
+      const bad = r.items.filter((i) => i.cls === "err").length;
+      const chips = r.items.map((i) =>
+        '<span class="chip ' + i.cls + '">' + esc(i.name) + " · " + esc(i.status) + "</span>"
+      ).join("");
+      return '<div class="record"><div class="record-head">'
+        + '<span class="record-time">' + esc(bjShort(r.time)) + '</span>'
+        + '<span class="record-sum">成功 ' + ok + ' · 失败 ' + bad + '</span></div>'
+        + '<div class="chips">' + chips + '</div></div>';
+    }).join("");
+  }
+
+  function switchTab(name){
+    document.querySelectorAll(".tab-panel").forEach((el) => {
+      el.classList.toggle("active", el.id === "tab-" + name);
+    });
+    document.querySelectorAll(".bottom-nav button").forEach((el) => {
+      el.classList.toggle("active", el.dataset.tab === name);
+    });
+    if (name === "settings") {
+      $("repoInput").value = state.repo;
+      $("patInput").value = "";
+      $("patInput").placeholder = state.hasPat ? "已保存，留空不修改" : "粘贴 GitHub PAT";
+    }
+  }
+
+  async function loadAll(silent){
+    if (state.loading) return;
+    state.loading = true;
+    $("refreshBtn").classList.add("spin");
+    if (!silent) {
+      $("errorBanner").classList.add("hidden");
+      $("platformGrid").innerHTML = Array.from({length:6}, () => '<div class="skeleton"></div>').join("");
+    }
+    try {
+      const base = "https://raw.githubusercontent.com/" + state.repo + "/main/history/";
+      const [ev, mu, rl] = await Promise.all([
+        httpRequest("GET", base + "events.jsonl"),
+        httpRequest("GET", base + "musec.log"),
+        httpRequest("GET", base + "run.log")
+      ]);
+      state.events = parseJsonl(ev.status === 200 ? ev.body : "");
+      state.musec = parseMusec(mu.status === 200 ? mu.body : "");
+      state.runs = parseRunLog(rl.status === 200 ? rl.body : "");
+      if (!state.events.length && !state.musec.length && !state.runs.length) {
+        throw new Error("没有读到数据，请检查仓库名或网络");
+      }
+      state.error = null;
+      state.lastUpdate = new Date();
+    } catch(e) {
+      state.error = e && e.message ? e.message : String(e);
+    } finally {
+      state.loading = false;
+      $("refreshBtn").classList.remove("spin");
+      if (state.error) {
+        $("errorText").textContent = "数据加载失败：" + state.error;
+        $("errorBanner").classList.remove("hidden");
+      } else {
+        $("errorBanner").classList.add("hidden");
+      }
+      renderOverview();
+      renderRecords();
+    }
+  }
+
+  function setRunStatus(text, cls){
+    const el = $("runStatus");
+    el.textContent = text;
+    el.className = "run-status" + (cls ? " " + cls : "");
+    el.classList.remove("hidden");
+  }
+
+  async function runNow(){
+    if (!state.hasPat) {
+      switchTab("settings");
+      $("patInput").focus();
+      toast("请先在设置里粘贴 GitHub PAT");
+      return;
+    }
+    $("runBtn").disabled = true;
+    setRunStatus("正在触发云端签到…", "");
+    const url = "https://api.github.com/repos/" + state.repo + "/actions/workflows/checkin.yml/dispatches";
+    const res = await httpRequest("POST", url, ghHeaders(), JSON.stringify({ref:"main", inputs:{profile:"manual"}}));
+    if (res.status !== 204 && res.status !== 200) {
+      $("runBtn").disabled = false;
+      setRunStatus("触发失败：HTTP " + res.status + " " + String(res.body || res.error || "").slice(0, 120), "err");
+      return;
+    }
+    state.dispatchAt = Date.now();
+    setRunStatus("已触发，等待 GitHub 分配运行…", "");
+    clearInterval(state.runTimer);
+    state.runTimer = setInterval(pollRun, 5000);
+    setTimeout(() => { clearInterval(state.runTimer); $("runBtn").disabled = false; }, 10 * 60 * 1000);
+  }
+
+  async function pollRun(){
+    const res = await httpRequest("GET",
+      "https://api.github.com/repos/" + state.repo + "/actions/runs?per_page=1", ghHeaders());
+    if (res.status !== 200) {
+      setRunStatus("查询运行状态失败：HTTP " + res.status, "err");
+      return;
+    }
+    let data;
+    try { data = JSON.parse(res.body); } catch(e) { return; }
+    const run = data && data.workflow_runs && data.workflow_runs[0];
+    if (!run) return;
+    const createdAt = new Date(run.created_at).getTime();
+    if (createdAt < state.dispatchAt - 90000) {
+      setRunStatus("等待新任务出现…", "");
+      return;
+    }
+    if (run.status === "completed") {
+      clearInterval(state.runTimer);
+      $("runBtn").disabled = false;
+      if (run.conclusion === "success") {
+        setRunStatus("运行完成 ✓ 正在刷新数据…", "ok");
+        toast("签到完成");
+      } else {
+        setRunStatus("运行结束：" + run.conclusion, run.conclusion === "success" ? "ok" : "err");
+      }
+      setTimeout(() => loadAll(true), 1500);
+    } else {
+      setRunStatus("运行中… #" + run.run_number + "（" + run.status + "）", "");
+    }
+  }
+
+  $("refreshBtn").addEventListener("click", () => loadAll(false));
+  $("retryBtn").addEventListener("click", () => loadAll(false));
+  $("runBtn").addEventListener("click", runNow);
+  $("openActions").addEventListener("click", () => {
+    if (window.Bridge) window.Bridge.openUrl("https://github.com/" + state.repo + "/actions");
+    else window.open("https://github.com/" + state.repo + "/actions", "_blank");
+  });
+  $("openRepo").addEventListener("click", () => {
+    if (window.Bridge) window.Bridge.openUrl("https://github.com/" + state.repo);
+    else window.open("https://github.com/" + state.repo, "_blank");
+  });
+  $("saveBtn").addEventListener("click", () => {
+    const repo = $("repoInput").value.trim() || DEFAULT_REPO;
+    const pat = $("patInput").value.trim();
+    const cfg = bridgeSaveConfig(repo, pat);
+    state.repo = cfg.repo;
+    state.hasPat = cfg.hasPat;
+    $("patInput").value = "";
+    $("patInput").placeholder = state.hasPat ? "已保存，留空不修改" : "粘贴 GitHub PAT";
+    toast("已保存");
+    loadAll(false);
+  });
+  $("clearPatBtn").addEventListener("click", () => {
+    const cfg = bridgeClearPat();
+    state.hasPat = cfg.hasPat;
+    $("patInput").value = "";
+    $("patInput").placeholder = "粘贴 GitHub PAT";
+    toast("已清除 PAT");
+  });
+  document.querySelectorAll(".bottom-nav button").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) loadAll(true);
+  });
+  setInterval(() => { if (!document.hidden) loadAll(true); }, 60000);
+
+  const cfg = bridgeGetConfig();
+  state.repo = cfg.repo || DEFAULT_REPO;
+  state.hasPat = !!cfg.hasPat;
+  $("repoInput").value = state.repo;
+  loadAll(false);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,226 @@
+package com.zhaofan.checkincenter;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
+
+public class MainActivity extends Activity {
+    private static final String PREFS = "config";
+    private static final String DEFAULT_REPO = "zhaofan128/auto-checkin";
+
+    private WebView webView;
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().setStatusBarColor(Color.parseColor("#070D18"));
+        getWindow().setNavigationBarColor(Color.parseColor("#070D18"));
+
+        webView = new WebView(this);
+        webView.setBackgroundColor(Color.parseColor("#070D18"));
+        setContentView(webView);
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setAllowFileAccess(true);
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccessFromFileURLs(false);
+        settings.setAllowUniversalAccessFromFileURLs(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        settings.setSupportZoom(false);
+        settings.setUserAgentString(settings.getUserAgentString() + " CheckinCenter/1.0");
+
+        webView.addJavascriptInterface(new Bridge(), "Bridge");
+        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebViewClient(new WebViewClient());
+        webView.loadUrl("file:///android_asset/index.html");
+    }
+
+    private String getRepo() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE).getString("repo", DEFAULT_REPO);
+    }
+
+    private String getPat() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE).getString("pat", "");
+    }
+
+    public class Bridge {
+        @JavascriptInterface
+        public String getConfig() {
+            JSONObject out = new JSONObject();
+            try {
+                out.put("repo", getRepo());
+                out.put("hasPat", !getPat().isEmpty());
+            } catch (JSONException ignored) {
+            }
+            return out.toString();
+        }
+
+        @JavascriptInterface
+        public String saveConfig(String repo, String pat) {
+            String cleanRepo = repo == null ? "" : repo.trim();
+            if (cleanRepo.isEmpty()) {
+                cleanRepo = DEFAULT_REPO;
+            }
+            SharedPreferences.Editor editor = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
+            editor.putString("repo", cleanRepo);
+            if (pat != null && !pat.trim().isEmpty()) {
+                editor.putString("pat", pat.trim());
+            }
+            editor.apply();
+            return getConfig();
+        }
+
+        @JavascriptInterface
+        public String clearPat() {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove("pat").apply();
+            return getConfig();
+        }
+
+        @JavascriptInterface
+        public String httpGet(String url, String headersJson) {
+            return request("GET", url, headersJson, null);
+        }
+
+        @JavascriptInterface
+        public String httpPost(String url, String headersJson, String body) {
+            return request("POST", url, headersJson, body);
+        }
+
+        @JavascriptInterface
+        public void toast(String message) {
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, message, Toast.LENGTH_SHORT).show());
+        }
+
+        @JavascriptInterface
+        public void openUrl(String url) {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "无法打开链接", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+    }
+
+    private String request(String method, String url, String headersJson, String body) {
+        HttpURLConnection conn = null;
+        try {
+            URL target = new URL(url);
+            conn = (HttpURLConnection) target.openConnection();
+            conn.setRequestMethod(method);
+            conn.setConnectTimeout(20000);
+            conn.setReadTimeout(30000);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", "CheckinCenter/1.0 (Android)");
+            conn.setRequestProperty("Accept", "application/json, text/plain, */*");
+
+            if (headersJson != null && !headersJson.isEmpty()) {
+                JSONObject headers = new JSONObject(headersJson);
+                Iterator<String> keys = headers.keys();
+                while (keys.hasNext()) {
+                    String key = keys.next();
+                    conn.setRequestProperty(key, headers.optString(key, ""));
+                }
+            }
+
+            if (url.startsWith("https://api.github.com/")) {
+                String pat = getPat();
+                if (!pat.isEmpty()) {
+                    conn.setRequestProperty("Authorization", "Bearer " + pat);
+                }
+            }
+
+            if (body != null) {
+                byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+                conn.setDoOutput(true);
+                conn.setFixedLengthStreamingMode(bytes.length);
+                if (conn.getRequestProperty("Content-Type") == null) {
+                    conn.setRequestProperty("Content-Type", "application/json");
+                }
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(bytes);
+                }
+            }
+
+            int status = conn.getResponseCode();
+            InputStream stream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            String text = readAll(stream);
+
+            JSONObject out = new JSONObject();
+            out.put("status", status);
+            out.put("body", text == null ? "" : text);
+            return out.toString();
+        } catch (Exception e) {
+            JSONObject out = new JSONObject();
+            try {
+                out.put("status", 0);
+                out.put("error", e.getClass().getSimpleName() + ": " + e.getMessage());
+            } catch (JSONException ignored) {
+            }
+            return out.toString();
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+
+    private static String readAll(InputStream stream) throws Exception {
+        if (stream == null) {
+            return "";
+        }
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        byte[] chunk = new byte[4096];
+        int read;
+        while ((read = stream.read(chunk)) != -1) {
+            buffer.write(chunk, 0, read);
+        }
+        return buffer.toString("UTF-8");
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (webView != null) {
+            webView.destroy();
+            webView = null;
+        }
+        super.onDestroy();
+    }
+}

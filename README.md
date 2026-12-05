@@ -1,0 +1,59 @@
+# 签到中心
+
+云端签到项目的 Android 可视化控制台。实际签到在 GitHub Actions 云端运行，App 用来查看状态、积分、记录、统计，以及手动触发一次签到。
+
+![截图](docs/screenshot.jpg)
+
+## 功能
+
+- **今日概览**：已签到 x/12、清言积分、最近运行时间
+- **平台状态**：WorkBuddy、TraeWork、Qoder CN/Global、MiniMax、LobsterAI、智谱清言、AIAIAI、可萌、SeekAI、BENST、星流公益
+- **运行记录**：每次运行每个站点的成功/已签/跳过/失败
+- **近 30 天热力图**：每天完成了多少个平台
+- **一键签到**：通过 GitHub Actions API 触发一次全量签到
+- **深浅色**：当前为深色主题
+
+## 安装
+
+1. 下载 `checkin-center-v1.0.apk`
+2. Android 8.0+，允许“安装未知来源应用”
+3. 打开即可查看状态，**不需要 PAT**
+4. 如需在 App 里点“立即签到”：设置 → 粘贴 GitHub PAT → 保存
+   - PAT 需要 `Actions: write` 权限；经典 PAT 勾选 `repo` 即可
+   - PAT 只保存在本机 SharedPreferences，不会上传
+
+## 数据来源
+
+App 读取公开仓库的 history 文件：
+
+- `history/events.jsonl`：每个平台的结构化签到结果
+- `history/run.log`：每次运行的站点状态
+- `history/musec.log`：星流公益签到结果
+
+平台 token、Cookie 全部保存在 GitHub Secrets，App 不接触。
+
+## 自动签到时间
+
+云端每天自动运行，不需要保持 App 打开：
+
+- `02:02 / 02:12` 抢神秘小站名额
+- `06:20 / 09:10 / 13:30` 全量签到
+- `10:15` Qoder 专项
+
+## 构建
+
+环境：JDK 17、Android SDK 34。
+
+```bash
+export JAVA_HOME=/path/to/jdk17
+export ANDROID_HOME=/path/to/android-sdk
+gradle assembleDebug
+```
+
+产物：`app/build/outputs/apk/debug/app-debug.apk`
+
+## 说明
+
+- 数据来自 `raw.githubusercontent.com`，可能有几分钟 CDN 缓存
+- App 是控制台，不是本地签到器；关掉 App 不影响云端签到
+- 仅用于个人自动化，请遵守各平台用户协议
