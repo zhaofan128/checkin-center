@@ -6,8 +6,8 @@
 
 ## 功能
 
-- **今日概览**：已签到 x/10、清言积分、最近运行时间
-- **平台状态**：WorkBuddy、TraeWork、Qoder CN/Global、MiniMax、LobsterAI、智谱清言、SeekAI、BENST、星流公益
+- **今日概览**：已签到 x/9、清言积分、最近运行时间
+- **平台状态**：WorkBuddy、TraeWork、Qoder CN/Global、MiniMax、智谱清言、SeekAI、BENST、星流公益
 - **运行记录**：每次运行每个站点的成功/已签/跳过/失败
 - **近 30 天热力图**：每天完成了多少个平台
 - **通用站点接入**：设置里输入中转站网址，网页登录后自动抓取 token、识别 New-API 签到，并加密同步到云端
@@ -16,7 +16,7 @@
 
 ## 安装
 
-1. 下载 `checkin-center-v1.4.1.apk`
+1. 下载 `checkin-center-v1.4.2.apk`
 2. Android 8.0+，允许“安装未知来源应用”
 3. 打开即可查看状态，**不需要 PAT**
 4. 如需在 App 里点“立即签到”或同步自定义站点：设置 → 粘贴 GitHub PAT → 保存
@@ -89,3 +89,6 @@ gradle assembleDebug
 ### v1.4.1
 - 抓取 token 时同步读取用户 ID，提升部分 New-API 站点识别成功率
 - 修复加密同步在部分 WebView 环境下的类型兼容问题
+
+### v1.4.2
+- 移除已不可用的有道（LobsterAI）站点，云端与 App 同步下线
