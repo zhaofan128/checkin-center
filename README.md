@@ -16,7 +16,7 @@
 
 ## 安装
 
-1. 下载 `checkin-center-v1.5.0.apk`
+1. 下载 `checkin-center-v1.5.1.apk`
 2. Android 8.0+，允许“安装未知来源应用”
 3. 打开即可查看状态，**不需要 PAT**
 4. 如需在 App 里点“立即签到”或同步自定义站点：设置 → 粘贴 GitHub PAT → 保存
@@ -100,3 +100,7 @@ gradle assembleDebug
 - 自定义站点支持账号密码滚动 token：云端每次运行自动登录换新 token，签到后自动登出
 - 密码只随站点列表加密写入 GitHub Secrets；不填仍使用 WebView 抓取的 token
 - App 站点列表显示“滚动 token 已开启 / Token 模式”
+
+### v1.5.1
+- 改为固定签名：以后新版本可直接覆盖安装，不再需要卸载
+- 历史版本使用不同临时签名，本次仍需卸载旧版一次；之后配置只需粘一次 PAT
