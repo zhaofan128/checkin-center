@@ -7,6 +7,7 @@ import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -28,6 +29,12 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
+
+import javax.crypto.Cipher;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.PBEKeySpec;
+import javax.crypto.spec.SecretKeySpec;
 
 public class MainActivity extends Activity {
     private static final String PREFS = "config";
@@ -125,6 +132,39 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void httpPutAsync(String url, String headersJson, String body, String callbackId) {
             dispatchAsync("PUT", url, headersJson, body, callbackId);
+        }
+
+        @JavascriptInterface
+        public String decryptDeviceBundle(String bundleJson, String key) {
+            JSONObject out = new JSONObject();
+            try {
+                JSONObject bundle = new JSONObject(bundleJson);
+                byte[] salt = Base64.decode(bundle.getString("salt"), Base64.DEFAULT);
+                byte[] iv = Base64.decode(bundle.getString("iv"), Base64.DEFAULT);
+                byte[] tag = Base64.decode(bundle.getString("tag"), Base64.DEFAULT);
+                byte[] data = Base64.decode(bundle.getString("data"), Base64.DEFAULT);
+                byte[] cipherText = new byte[data.length + tag.length];
+                System.arraycopy(data, 0, cipherText, 0, data.length);
+                System.arraycopy(tag, 0, cipherText, data.length, tag.length);
+
+                PBEKeySpec spec = new PBEKeySpec(key.toCharArray(), salt, 150000, 256);
+                SecretKeyFactory factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
+                byte[] derived = factory.generateSecret(spec).getEncoded();
+                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(derived, "AES"),
+                        new GCMParameterSpec(128, iv));
+                byte[] plain = cipher.doFinal(cipherText);
+
+                out.put("ok", true);
+                out.put("data", new String(plain, StandardCharsets.UTF_8));
+            } catch (Exception exc) {
+                try {
+                    out.put("ok", false);
+                    out.put("error", exc.getClass().getSimpleName() + ": " + exc.getMessage());
+                } catch (JSONException ignored) {
+                }
+            }
+            return out.toString();
         }
 
         @JavascriptInterface

@@ -293,6 +293,22 @@ input:focus{border-color:rgba(53,224,176,.55)}
       </div>
 
       <div class="card settings-card">
+        <h2>手机签到（本机）</h2>
+        <p class="hint">手机直接调用各平台接口，通常几秒完成；云端每天 06:20 / 09:10 / 13:30 自动兜底。手机没网或没打开 App 时，云端会补签。</p>
+        <label>手机签到密钥</label>
+        <input id="deviceKeyInput" type="password" placeholder="粘贴设备同步密钥" autocomplete="off">
+        <label style="display:flex;align-items:center;gap:8px;margin-top:10px">
+          <input id="phoneAutoInput" type="checkbox" style="width:auto;margin:0">
+          <span>打开 App 时自动手机签到</span>
+        </label>
+        <div class="settings-actions">
+          <button class="primary" id="deviceSyncBtn">保存并同步凭证</button>
+          <button class="ghost" id="phoneRunBtn">立即手机签到</button>
+        </div>
+        <p class="hint" id="phoneStatus">未配置</p>
+      </div>
+
+      <div class="card settings-card">
         <h2>自动签到</h2>
         <p class="hint">云端每天自动运行，不需要保持 App 打开：</p>
         <ul class="schedule">
@@ -583,6 +599,24 @@ input:focus{border-color:rgba(53,224,176,.55)}
     return btoa(binary);
   }
 
+  async function putRepoSecret(name, value){
+    if (!state.hasPat) throw new Error("缺少 GitHub PAT");
+    const keyRes = await httpRequest("GET",
+      "https://api.github.com/repos/" + state.repo + "/actions/secrets/public-key", ghHeaders());
+    if (keyRes.status !== 200) throw new Error("获取公钥失败 HTTP " + keyRes.status);
+    let keyData;
+    try { keyData = JSON.parse(keyRes.body || "{}"); } catch(e) { keyData = {}; }
+    if (!keyData.key || !keyData.key_id) throw new Error("公钥响应不完整");
+    const res = await httpRequest("PUT",
+      "https://api.github.com/repos/" + state.repo + "/actions/secrets/" + encodeURIComponent(name),
+      Object.assign(ghHeaders(), {"Content-Type":"application/json"}),
+      JSON.stringify({encrypted_value: sealSecret(value, keyData.key), key_id: keyData.key_id}));
+    if (res.status !== 201 && res.status !== 204) {
+      throw new Error("写入 Secret 失败 HTTP " + res.status + " "
+        + String(res.body || res.error || "").slice(0, 120));
+    }
+  }
+
   async function syncCustomSites(){
     if (!customSites.length) { toast("还没有可同步的站点"); return; }
     if (!state.hasPat) {
@@ -601,20 +635,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
       password: s.password || ""
     })));
     try {
-      const keyRes = await httpRequest("GET",
-        "https://api.github.com/repos/" + state.repo + "/actions/secrets/public-key", ghHeaders());
-      if (keyRes.status !== 200) throw new Error("获取公钥失败 HTTP " + keyRes.status);
-      let keyData;
-      try { keyData = JSON.parse(keyRes.body || "{}"); } catch(e) { keyData = {}; }
-      if (!keyData.key || !keyData.key_id) throw new Error("公钥响应不完整");
-      const res = await httpRequest("PUT",
-        "https://api.github.com/repos/" + state.repo + "/actions/secrets/CHECKIN_CUSTOM_SITES",
-        Object.assign(ghHeaders(), {"Content-Type":"application/json"}),
-        JSON.stringify({encrypted_value: sealSecret(payload, keyData.key), key_id: keyData.key_id}));
-      if (res.status !== 201 && res.status !== 204) {
-        throw new Error("写入 Secret 失败 HTTP " + res.status + " "
-          + String(res.body || res.error || "").slice(0, 120));
-      }
+      await putRepoSecret("CHECKIN_CUSTOM_SITES", payload);
       customSites = customSites.map((s) => Object.assign({}, s, {synced:true}));
       saveCustomSites(customSites);
       renderSiteList();
@@ -662,6 +683,245 @@ input:focus{border-color:rgba(53,224,176,.55)}
     switchTab("settings");
     toast("已添加「" + site.name + "」，" + (site.rolling ? "滚动 token 已开启，" : "") + "请点同步");
   };
+
+  const DEVICE_KEY_STORE = "cc_device_key";
+  const DEVICE_CREDS_STORE = "cc_device_creds";
+  const PHONE_DATE_STORE = "cc_phone_date";
+  const PHONE_EVENTS_STORE = "cc_phone_events";
+  const PHONE_AUTO_STORE = "cc_phone_auto";
+  const PHONE_PENDING_STORE = "cc_phone_pending";
+  const PHONE_SECRET_MAP = {
+    workbuddy: "WB_RT",
+    traework: "TRAE_CREDS",
+    qoder_cn: "QODER_CN_TOKEN",
+    qoder_global: "QODER_GLOBAL_TOKEN",
+    minimax: "MM_CREDS",
+    seekai: "SEEKAI_TOKEN",
+    benst: "BENST_TOKEN",
+    chatglm: "CHECKIN_CHATGLM_TOKEN"
+  };
+  const PHONE_ENV_TO_KEY = Object.fromEntries(
+    Object.entries(PHONE_SECRET_MAP).map(([key, env]) => [env, key])
+  );
+  let deviceRunning = false;
+
+  function loadJsonStore(key, fallback){
+    try { return JSON.parse(localStorage.getItem(key) || JSON.stringify(fallback)); }
+    catch(e) { return fallback; }
+  }
+  function loadDeviceCreds(){ return loadJsonStore(DEVICE_CREDS_STORE, {}); }
+  function saveDeviceCreds(value){ localStorage.setItem(DEVICE_CREDS_STORE, JSON.stringify(value || {})); }
+  function loadPhoneEvents(){ return loadJsonStore(PHONE_EVENTS_STORE, []); }
+  function savePhoneEvents(list){ localStorage.setItem(PHONE_EVENTS_STORE, JSON.stringify((list || []).slice(-300))); }
+  function loadPendingRotations(){ return loadJsonStore(PHONE_PENDING_STORE, {}); }
+  function savePendingRotations(value){ localStorage.setItem(PHONE_PENDING_STORE, JSON.stringify(value || {})); }
+  function phoneStatus(text){
+    const el = $("phoneStatus");
+    if (el) el.textContent = text;
+  }
+
+  async function fetchRepoFile(path){
+    const sha = await latestSha();
+    const stamp = "?t=" + Date.now();
+    const urls = [];
+    if (sha) {
+      urls.push("https://raw.githubusercontent.com/" + state.repo + "/" + sha + "/" + path);
+      urls.push("https://ghproxy.net/https://raw.githubusercontent.com/" + state.repo + "/" + sha + "/" + path);
+      urls.push("https://cdn.jsdelivr.net/gh/" + state.repo + "@" + sha + "/" + path);
+    }
+    urls.push("https://raw.githubusercontent.com/" + state.repo + "/main/" + path + stamp);
+    urls.push("https://ghproxy.net/https://raw.githubusercontent.com/" + state.repo + "/main/" + path + stamp);
+    for (const url of urls) {
+      const res = await httpRequest("GET", url);
+      if (res.status === 200 && String(res.body || "").trim()) return res.body;
+    }
+    throw new Error("云端还没有生成手机凭证，等下一次云端运行后再试");
+  }
+
+  async function syncDeviceCreds(silent){
+    const input = $("deviceKeyInput");
+    const key = (input && input.value.trim()) || localStorage.getItem(DEVICE_KEY_STORE) || "";
+    if (!key) {
+      phoneStatus("请先填写手机签到密钥");
+      if (!silent) toast("请填写手机签到密钥");
+      return false;
+    }
+    if (!window.Bridge || !window.Bridge.decryptDeviceBundle) {
+      if (!silent) toast("请在 App 内使用手机签到");
+      return false;
+    }
+    try {
+      const raw = await fetchRepoFile("state/device-credentials.enc");
+      const bundle = JSON.parse(raw);
+      const decrypted = JSON.parse(window.Bridge.decryptDeviceBundle(JSON.stringify(bundle), key));
+      if (!decrypted.ok) throw new Error(decrypted.error || "解密失败");
+      const creds = JSON.parse(decrypted.data || "{}");
+      localStorage.setItem(DEVICE_KEY_STORE, key);
+      saveDeviceCreds(creds);
+      const count = Object.keys(creds).length;
+      phoneStatus("凭证已同步：" + count + " 个平台");
+      if (!silent) toast("凭证已同步（" + count + " 个平台）");
+      return true;
+    } catch(e) {
+      phoneStatus("凭证同步失败：" + (e && e.message ? e.message : e));
+      if (!silent) toast("凭证同步失败：" + (e && e.message ? e.message : e));
+      return false;
+    }
+  }
+
+  function buildPhoneEnv(creds){
+    const env = {};
+    for (const [key, secret] of Object.entries(PHONE_SECRET_MAP)) {
+      if (creds && creds[key]) env[secret] = String(creds[key]);
+    }
+    if (customSites.length) {
+      env.CHECKIN_CUSTOM_SITES = JSON.stringify(customSites.map((s) => ({
+        id: s.id || slugify(s.base_url),
+        name: s.name || s.base_url,
+        base_url: s.base_url,
+        token: s.token || "",
+        user_id: s.user_id || "",
+        username: s.username || "",
+        password: s.password || ""
+      })));
+    }
+    return env;
+  }
+
+  function phoneCheckinBridge(config){
+    return new Promise((resolve, reject) => {
+      if (!window.Bridge || !window.Bridge.runPhoneCheckin) {
+        reject(new Error("仅 App 内可用"));
+        return;
+      }
+      const id = "p" + (++bridgeSeq);
+      const timer = setTimeout(() => {
+        if (pending.has(id)) { pending.delete(id); reject(new Error("手机签到超时")); }
+      }, 120000);
+      pending.set(id, {
+        resolve: (value) => { clearTimeout(timer); resolve(value); },
+        reject: (error) => { clearTimeout(timer); reject(error); }
+      });
+      window.Bridge.runPhoneCheckin(JSON.stringify(config), id);
+    });
+  }
+
+  function mergePhoneEvents(events){
+    if (!events || !events.length) return;
+    const stored = loadPhoneEvents();
+    const seen = new Set(stored.map((e) => e.run_id + "|" + e.platform));
+    for (const event of events) {
+      const key = event.run_id + "|" + event.platform;
+      if (!seen.has(key)) { stored.push(event); seen.add(key); }
+    }
+    savePhoneEvents(stored);
+    const stateKeys = new Set(state.events.map((e) => e.run_id + "|" + e.platform));
+    for (const event of events) {
+      const key = event.run_id + "|" + event.platform;
+      if (!stateKeys.has(key)) { state.events.push(event); stateKeys.add(key); }
+    }
+  }
+
+  function mergeSavedPhoneEvents(){
+    const stored = loadPhoneEvents();
+    if (!stored.length) return;
+    const seen = new Set(state.events.map((e) => e.run_id + "|" + e.platform));
+    for (const event of stored) {
+      const key = event.run_id + "|" + event.platform;
+      if (!seen.has(key)) { state.events.push(event); seen.add(key); }
+    }
+  }
+
+  async function syncRotatedSecrets(rotated){
+    const pendingRotations = Object.assign({}, loadPendingRotations(), rotated || {});
+    if (!Object.keys(pendingRotations).length) return;
+    if (!state.hasPat) { savePendingRotations(pendingRotations); return; }
+    const failed = {};
+    for (const [envName, value] of Object.entries(pendingRotations)) {
+      if (!PHONE_ENV_TO_KEY[envName] || !value) continue;
+      try {
+        await putRepoSecret(envName, String(value));
+      } catch(e) {
+        failed[envName] = value;
+      }
+    }
+    savePendingRotations(failed);
+  }
+
+  async function runPhoneCheckin(manual){
+    if (deviceRunning) return;
+    let creds = loadDeviceCreds();
+    if (!Object.keys(creds).length) {
+      const ok = await syncDeviceCreds(true);
+      if (!ok) return;
+      creds = loadDeviceCreds();
+    }
+    deviceRunning = true;
+    $("phoneRunBtn").disabled = true;
+    phoneStatus("手机签到中…");
+    try {
+      const cfg = bridgeGetConfig();
+      const platforms = Object.keys(PHONE_SECRET_MAP).concat(customSites.map((s) => s.key));
+      const result = await phoneCheckinBridge({
+        files_dir: cfg.filesDir || "",
+        env: buildPhoneEnv(creds),
+        platforms
+      });
+      if (!result || !result.ok) {
+        throw new Error((result && (result.error || result.stdout)) || "执行失败");
+      }
+      mergePhoneEvents(result.events || []);
+      const rotated = result.rotated || {};
+      if (Object.keys(rotated).length) {
+        const merged = Object.assign({}, loadDeviceCreds());
+        for (const [envName, value] of Object.entries(rotated)) {
+          const key = PHONE_ENV_TO_KEY[envName];
+          if (key) merged[key] = value;
+        }
+        saveDeviceCreds(merged);
+        await syncRotatedSecrets(rotated);
+      }
+      const counts = (result.summary && result.summary.counts) || {};
+      phoneStatus("手机签到完成：成功 " + (counts.success || 0)
+        + "，已签 " + (counts.already_checked || 0)
+        + "，失败 " + (counts.failed || 0)
+        + "，跳过 " + (counts.skipped || 0));
+      localStorage.setItem(PHONE_DATE_STORE, bjDate(new Date()));
+      renderOverview();
+      renderRecords();
+      if (manual) toast("手机签到完成");
+    } catch(e) {
+      phoneStatus("手机签到失败：" + (e && e.message ? e.message : e));
+      if (manual) toast("手机签到失败，云端定时任务会兜底");
+    } finally {
+      deviceRunning = false;
+      $("phoneRunBtn").disabled = false;
+    }
+  }
+
+  async function maybeAutoPhone(){
+    if (deviceRunning) return;
+    if (localStorage.getItem(PHONE_AUTO_STORE) === "0") return;
+    if (!localStorage.getItem(DEVICE_KEY_STORE)) {
+      phoneStatus("未配置手机签到密钥");
+      return;
+    }
+    if (localStorage.getItem(PHONE_DATE_STORE) === bjDate(new Date())) {
+      phoneStatus("今天已经手机签到过");
+      return;
+    }
+    const keys = Object.keys(PHONE_SECRET_MAP).concat(customSites.map((s) => s.key));
+    const allDone = keys.every((key) => {
+      const event = todayEvent(key);
+      return event && (event.checkin_status === "success" || event.checkin_status === "already_checked");
+    });
+    if (allDone) { phoneStatus("今日已完成，无需手机签到"); return; }
+    if (!Object.keys(loadDeviceCreds()).length) {
+      const ok = await syncDeviceCreds(true);
+      if (!ok) return;
+    }
+    await runPhoneCheckin(false);
+  }
 
   function parseJsonl(text){
     return String(text||"").split(/\r?\n/).filter(Boolean).map((line) => {
@@ -983,11 +1243,11 @@ input:focus{border-color:rgba(53,224,176,.55)}
         $("errorBanner").classList.add("hidden");
         $("cacheBanner").classList.add("hidden");
       }
+      mergeSavedPhoneEvents();
       renderOverview();
       renderRecords();
     }
   }
-
   function setRunStatus(text, cls){
     const el = $("runStatus");
     el.textContent = text;
@@ -1106,6 +1366,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
     $("patInput").placeholder = state.hasPat ? "已保存，留空不修改" : "粘贴 GitHub PAT";
     toast("已保存");
     loadAll(false);
+    syncRotatedSecrets({});
   });
   $("clearPatBtn").addEventListener("click", () => {
     const cfg = bridgeClearPat();
@@ -1148,6 +1409,21 @@ input:focus{border-color:rgba(53,224,176,.55)}
       toast("已删除，请重新同步云端");
     }
   });
+  $("deviceSyncBtn").addEventListener("click", async () => {
+    const key = $("deviceKeyInput").value.trim();
+    if (key) localStorage.setItem(DEVICE_KEY_STORE, key);
+    const ok = await syncDeviceCreds(false);
+    if (ok) {
+      $("deviceKeyInput").value = "";
+      $("deviceKeyInput").placeholder = "已保存，留空不修改";
+      maybeAutoPhone();
+    }
+  });
+  $("phoneRunBtn").addEventListener("click", () => runPhoneCheckin(true));
+  $("phoneAutoInput").addEventListener("change", () => {
+    localStorage.setItem(PHONE_AUTO_STORE, $("phoneAutoInput").checked ? "1" : "0");
+    toast($("phoneAutoInput").checked ? "已开启自动手机签到" : "已关闭自动手机签到");
+  });
   document.querySelectorAll(".bottom-nav button").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
@@ -1170,7 +1446,12 @@ input:focus{border-color:rgba(53,224,176,.55)}
   state.hasPat = !!cfg.hasPat;
   $("repoInput").value = state.repo;
   renderSiteList();
+  $("deviceKeyInput").placeholder = localStorage.getItem(DEVICE_KEY_STORE)
+    ? "已保存，留空不修改" : "粘贴设备同步密钥";
+  $("phoneAutoInput").checked = localStorage.getItem(PHONE_AUTO_STORE) !== "0";
+  syncRotatedSecrets({});
   loadAll(false);
+  setTimeout(maybeAutoPhone, 3500);
 })();
 </script>
 </body>
