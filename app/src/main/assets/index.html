@@ -233,6 +233,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
         <h2>平台状态</h2>
         <span class="muted" id="updatedAt"></span>
       </div>
+      <p class="hint" id="platformSummary" style="margin:0 0 10px"></p>
       <div class="platform-grid" id="platformGrid"></div>
 
       <div class="section-head">
@@ -294,7 +295,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
 
       <div class="card settings-card">
         <h2>手机签到（本机）</h2>
-        <p class="hint">手机直接调用各平台接口，通常几秒完成；云端每天 06:20 / 09:10 / 13:30 自动兜底。手机没网或没打开 App 时，云端会补签。</p>
+        <p class="hint">手机直接调用各平台接口，通常几秒完成；星流公益（原暮色）需要人机验证，由云端负责。云端每天 06:20 / 09:10 / 13:30 自动兜底，手机没网或没打开 App 时会补签。</p>
         <label>手机签到密钥</label>
         <input id="deviceKeyInput" type="password" placeholder="粘贴设备同步密钥" autocomplete="off">
         <label style="display:flex;align-items:center;gap:8px;margin-top:10px">
@@ -343,7 +344,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
   const PLATFORMS = [
     ["workbuddy","WorkBuddy"],["traework","TraeWork"],["qoder_cn","Qoder CN"],
     ["qoder_global","Qoder Global"],["minimax","MiniMax"],
-    ["chatglm","智谱清言"],["seekai","SeekAI"],["benst","BENST"],["musec","星流公益"]
+    ["chatglm","智谱清言"],["seekai","SeekAI"],["benst","BENST"],["musec","星流公益（原暮色）"]
   ];
   const NAME = Object.fromEntries(PLATFORMS);
   const CUSTOM_STORE = "cc_custom_sites";
@@ -882,10 +883,16 @@ input:focus{border-color:rgba(53,224,176,.55)}
         await syncRotatedSecrets(rotated);
       }
       const counts = (result.summary && result.summary.counts) || {};
-      phoneStatus("手机签到完成：成功 " + (counts.success || 0)
-        + "，已签 " + (counts.already_checked || 0)
-        + "，失败 " + (counts.failed || 0)
-        + "，跳过 " + (counts.skipped || 0));
+      const labelOf = (status) => (STATUS[status] || {}).label || status;
+      const detail = (result.events || []).map((event) =>
+        (NAME[event.platform] || event.platform) + " " + labelOf(event.checkin_status)
+      ).join(" · ");
+      phoneStatus(detail
+        ? "手机签到：" + detail + "；星流公益由云端"
+        : "手机签到完成：成功 " + (counts.success || 0)
+          + "，已签 " + (counts.already_checked || 0)
+          + "，失败 " + (counts.failed || 0)
+          + "，跳过 " + (counts.skipped || 0));
       localStorage.setItem(PHONE_DATE_STORE, bjDate(new Date()));
       renderOverview();
       renderRecords();
@@ -1062,6 +1069,9 @@ input:focus{border-color:rgba(53,224,176,.55)}
   function renderOverview(){
     const today = bjDate(new Date());
     $("platformTotal").textContent = "/" + PLATFORMS.length;
+    const phoneCount = PLATFORMS.filter(([key]) => key !== "musec").length;
+    $("platformSummary").textContent = "共 " + PLATFORMS.length + " 个平台：手机直签 "
+      + phoneCount + " 个，星流公益（原暮色）由云端负责";
     const todayEvents = allEvents().filter((e) => bjDate(e.timestamp) === today);
     let done = 0;
     let points = 0;
