@@ -14,6 +14,10 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import com.chaquo.python.PyObject;
+import com.chaquo.python.Python;
+import com.chaquo.python.android.AndroidPlatform;
+
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -36,6 +40,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (!Python.isStarted()) {
+            Python.start(new AndroidPlatform(getApplicationContext()));
+        }
         getWindow().setStatusBarColor(Color.parseColor("#070D18"));
         getWindow().setNavigationBarColor(Color.parseColor("#070D18"));
 
@@ -78,6 +85,7 @@ public class MainActivity extends Activity {
             try {
                 out.put("repo", getRepo());
                 out.put("hasPat", !getPat().isEmpty());
+                out.put("filesDir", getFilesDir().getAbsolutePath());
             } catch (JSONException ignored) {
             }
             return out.toString();
@@ -117,6 +125,34 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void httpPutAsync(String url, String headersJson, String body, String callbackId) {
             dispatchAsync("PUT", url, headersJson, body, callbackId);
+        }
+
+        @JavascriptInterface
+        public void runPhoneCheckin(String configJson, String callbackId) {
+            new Thread(() -> {
+                String result;
+                try {
+                    PyObject module = Python.getInstance().getModule("mobile_entry");
+                    result = module.callAttr("run", configJson).toString();
+                } catch (Throwable exc) {
+                    try {
+                        JSONObject out = new JSONObject();
+                        out.put("ok", false);
+                        out.put("error", exc.getClass().getSimpleName() + ": " + exc.getMessage());
+                        result = out.toString();
+                    } catch (JSONException ignored) {
+                        result = "{\"ok\":false,\"error\":\"phone checkin failed\"}";
+                    }
+                }
+                final String output = result;
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        String js = "window.__bridgeDone(" + JSONObject.quote(callbackId) + ","
+                                + JSONObject.quote(output) + ");";
+                        webView.evaluateJavascript(js, null);
+                    }
+                });
+            }, "phone-checkin").start();
         }
 
         @JavascriptInterface
