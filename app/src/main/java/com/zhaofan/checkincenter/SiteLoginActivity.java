@@ -60,6 +60,19 @@ public class SiteLoginActivity extends Activity {
             "    } catch(e){}",
             "  }",
             "  setInterval(grab, 700); grab();",
+            "  function grabSession(){",
+            "    try {",
+            "      var raw = localStorage.getItem('user');",
+            "      var u = raw ? JSON.parse(raw) : {};",
+            "      var d = (u && u.data) || u || {};",
+            "      var uid = localStorage.getItem('uid') || u.id || d.id || '';",
+            "      var name = u.username || d.username || '';",
+            "      if (uid) {",
+            "        try { AndroidSite.onSession(String(uid), String(name || ''), location.href); } catch(e){}",
+            "      }",
+            "    } catch(e){}",
+            "  }",
+            "  setInterval(grabSession, 1200); grabSession();",
             "  var origOpen = XMLHttpRequest.prototype.open;",
             "  XMLHttpRequest.prototype.open = function(method, url){",
             "    this.__ccUrl = String(url||''); return origOpen.apply(this, arguments);",
@@ -84,6 +97,8 @@ public class SiteLoginActivity extends Activity {
     private TextView hint;
     private String baseUrl = "";
     private String lastTriedToken = "";
+    private String lastCookieUid = "";
+    private long lastCookieProbeAt = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -165,6 +180,22 @@ public class SiteLoginActivity extends Activity {
             handler.post(() -> hint.setText("已抓取登录信息，正在识别签到…"));
             new Thread(() -> probe(token, userId, username), "site-login-probe").start();
         }
+
+        @JavascriptInterface
+        public void onSession(String userId, String username, String pageUrl) {
+            if (userId == null || userId.trim().isEmpty()) {
+                return;
+            }
+            String clean = userId.trim();
+            long now = System.currentTimeMillis();
+            if (clean.equals(lastCookieUid) && now - lastCookieProbeAt < 4000) {
+                return;
+            }
+            lastCookieUid = clean;
+            lastCookieProbeAt = now;
+            handler.post(() -> hint.setText("已检测到登录会话，正在识别签到…"));
+            new Thread(() -> probeCookie(clean, username), "site-cookie-probe").start();
+        }
     }
 
     private void probe(String token, String userId, String username) {
@@ -238,6 +269,82 @@ public class SiteLoginActivity extends Activity {
             } catch (Exception ignored) {
             }
         }
+    }
+
+    private void probeCookie(String userId, String username) {
+        try {
+            String cookie = CookieManager.getInstance().getCookie(baseUrl);
+            if (cookie == null || cookie.isEmpty()) {
+                return;
+            }
+            JSONObject status = call("GET", baseUrl + "/api/status", null, null);
+            JSONObject self = call("GET", baseUrl + "/api/user/self",
+                    cookieHeaders(cookie, userId), null);
+            JSONObject checkin = call("GET", baseUrl + "/api/user/checkin",
+                    cookieHeaders(cookie, userId), null);
+
+            JSONObject statusBody = parse(status.optString("body", ""));
+            JSONObject selfBody = parse(self.optString("body", ""));
+            JSONObject checkinBody = parse(checkin.optString("body", ""));
+
+            boolean newApi = statusBody.optBoolean("success")
+                    || selfBody.optBoolean("success");
+            if (!newApi) {
+                return;
+            }
+            JSONObject selfData = selfBody.optJSONObject("data");
+            JSONObject statusData = statusBody.optJSONObject("data");
+            String name = statusData == null ? "" : statusData.optString("system_name", "");
+            if (name.isEmpty()) {
+                name = hostOf(baseUrl);
+            }
+            if (username == null || username.isEmpty()) {
+                username = selfData == null ? "" : selfData.optString("username", "");
+            }
+            String resolvedUserId = userId == null ? "" : userId;
+            if (resolvedUserId.isEmpty() && selfData != null) {
+                resolvedUserId = String.valueOf(selfData.optLong("id", 0));
+                if ("0".equals(resolvedUserId)) {
+                    resolvedUserId = "";
+                }
+            }
+
+            JSONObject checkinData = checkinBody.optJSONObject("data");
+            JSONObject stats = checkinData == null ? null : checkinData.optJSONObject("stats");
+            String message = checkinBody.optString("message", "");
+            boolean checkinDisabled = message.contains("未启用")
+                    || message.toLowerCase().contains("not enabled");
+            boolean supported = checkin.optInt("status", 0) == 200 && !checkinDisabled;
+            boolean checkedIn = stats != null && stats.optBoolean("checked_in_today");
+
+            JSONObject out = new JSONObject();
+            out.put("ok", true);
+            out.put("newapi", true);
+            out.put("auth_mode", "cookie");
+            out.put("base_url", baseUrl);
+            out.put("name", name);
+            out.put("username", username);
+            out.put("token", "");
+            out.put("user_id", resolvedUserId);
+            out.put("cookies", cookie);
+            out.put("checkin_supported", supported);
+            out.put("checked_in", checkedIn);
+            out.put("message", message);
+            deliver(out);
+        } catch (Exception ignored) {
+            // 登录后的 Cookie 可能还没写入，等下一次轮询重试
+        }
+    }
+
+    private Map<String, String> cookieHeaders(String cookie, String userId) {
+        java.util.LinkedHashMap<String, String> headers = new java.util.LinkedHashMap<>();
+        headers.put("Cookie", cookie);
+        headers.put("Accept", "application/json");
+        headers.put("User-Agent", "CheckinCenter/1.4 (Android)");
+        if (userId != null && !userId.isEmpty()) {
+            headers.put("New-Api-User", userId);
+        }
+        return headers;
     }
 
     private void deliver(JSONObject out) {
