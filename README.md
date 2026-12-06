@@ -16,7 +16,7 @@
 
 ## 安装
 
-1. 下载 `checkin-center-v1.5.3.apk`
+1. 下载 `checkin-center-v1.5.4.apk`
 2. Android 8.0+，允许“安装未知来源应用”
 3. 打开即可查看状态，**不需要 PAT**
 4. 如需在 App 里点“立即签到”或同步自定义站点：设置 → 粘贴 GitHub PAT → 保存
@@ -115,3 +115,6 @@ gradle assembleDebug
 - 昨日记录明确标为“昨日已签”，消息前加“昨日记录”，不再和今日签到混淆
 - 已有云端运行在进行时直接接管查看，不再排队重复触发
 - 云端缓存 pip/npm/Playwright，缩短每次运行的准备时间
+
+### v1.5.4
+- 运行状态只查询签到 workflow，避免被其他 workflow 的运行干扰

@@ -1026,7 +1026,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
 
   async function findRunningRun(){
     const res = await httpRequest("GET",
-      "https://api.github.com/repos/" + state.repo + "/actions/runs?status=in_progress&per_page=1",
+      "https://api.github.com/repos/" + state.repo + "/actions/workflows/checkin.yml/runs?status=in_progress&per_page=1",
       ghHeaders());
     if (res.status !== 200) return null;
     try {
@@ -1048,7 +1048,8 @@ input:focus{border-color:rgba(53,224,176,.55)}
 
   async function pollRun(){
     const res = await httpRequest("GET",
-      "https://api.github.com/repos/" + state.repo + "/actions/runs?per_page=1", ghHeaders());
+      "https://api.github.com/repos/" + state.repo + "/actions/workflows/checkin.yml/runs?per_page=1",
+      ghHeaders());
     if (res.status !== 200) {
       setRunStatus("查询运行状态失败：HTTP " + res.status, "err");
       return;
