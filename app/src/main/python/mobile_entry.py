@@ -101,6 +101,11 @@ def run(config_json: str) -> str:
         os.environ["GITHUB_TOKEN"] = ""
 
         from src.core.logging import new_run_id
+        from src.core.locks import FileLock
+
+        # Android 上单进程运行，不需要跨进程文件锁；避免个别设备 fcntl 不可用
+        FileLock.acquire = lambda self: None  # type: ignore[method-assign]
+        FileLock.release = lambda self: None  # type: ignore[method-assign]
 
         platforms = [str(item) for item in (config.get("platforms") or []) if item]
         run_id = new_run_id()
