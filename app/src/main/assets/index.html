@@ -360,7 +360,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
   const state = {
     repo: DEFAULT_REPO, hasPat: false, events: [], musec: [], runs: [],
     loading: false, error: null, lastUpdate: null, runTimer: null, dispatchAt: 0,
-    cached: false, cacheTime: null, source: ""
+    cached: false, cacheTime: null, source: "", sha: "", shaAt: 0, shaPromise: null
   };
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => (
@@ -450,9 +450,33 @@ input:focus{border-color:rgba(53,224,176,.55)}
     }
   }
 
+  async function latestSha(){
+    if (!state.hasPat) return "";
+    if (state.sha && Date.now() - state.shaAt < 8000) return state.sha;
+    if (state.shaPromise) return state.shaPromise;
+    state.shaPromise = (async () => {
+      const res = await httpRequest("GET",
+        "https://api.github.com/repos/" + state.repo + "/commits/main", ghHeaders());
+      if (res.status === 200) {
+        try {
+          const data = JSON.parse(res.body);
+          if (data && data.sha) {
+            state.sha = data.sha;
+            state.shaAt = Date.now();
+            return data.sha;
+          }
+        } catch(e) {}
+      }
+      return "";
+    })();
+    try { return await state.shaPromise; }
+    finally { state.shaPromise = null; }
+  }
+
   async function fetchHistory(file){
+    const sha = await latestSha();
     const stamp = "?t=" + Date.now();
-    const urls = [
+    const mainUrls = [
       "https://cdn.jsdelivr.net/gh/" + state.repo + "@main/history/" + file + stamp,
       "https://fastly.jsdelivr.net/gh/" + state.repo + "@main/history/" + file + stamp,
       "https://gcore.jsdelivr.net/gh/" + state.repo + "@main/history/" + file + stamp,
@@ -460,13 +484,24 @@ input:focus{border-color:rgba(53,224,176,.55)}
       "https://ghproxy.net/https://raw.githubusercontent.com/" + state.repo + "/main/history/" + file + stamp,
       "https://raw.githubusercontent.com/" + state.repo + "/main/history/" + file + stamp
     ];
-    const attempts = urls.map(async (url) => {
-      const res = await httpRequest("GET", url);
-      if (res.status !== 200) throw new Error("HTTP " + res.status);
-      return Object.assign({}, res, {url});
-    });
+    const freshUrls = sha ? [
+      "https://raw.githubusercontent.com/" + state.repo + "/" + sha + "/history/" + file,
+      "https://ghproxy.net/https://raw.githubusercontent.com/" + state.repo + "/" + sha + "/history/" + file,
+      "https://cdn.jsdelivr.net/gh/" + state.repo + "@" + sha + "/history/" + file
+    ] : [];
+    async function race(urls){
+      const attempts = urls.map(async (url) => {
+        const res = await httpRequest("GET", url);
+        if (res.status !== 200) throw new Error("HTTP " + res.status);
+        return Object.assign({}, res, {url});
+      });
+      return Promise.any(attempts);
+    }
     try {
-      return await Promise.any(attempts);
+      if (freshUrls.length) return await race(freshUrls);
+    } catch(e) {}
+    try {
+      return await race(mainUrls);
     } catch(e) {
       return {status:0, error:"所有数据源均不可用"};
     }
@@ -738,8 +773,14 @@ input:focus{border-color:rgba(53,224,176,.55)}
     return best;
   }
 
-  function pointsText(e){
+  function pointsText(e, isToday){
     if (!e) return "";
+    if (isToday === false) {
+      if (e.points_current != null) {
+        return "当前 " + compact(e.points_current) + (e.points_unit ? " " + e.points_unit : "");
+      }
+      return "";
+    }
     if (e.platform === "workbuddy") {
       if (e.points_gained != null) return "+" + compact(e.points_gained) + " credits";
       return "";
@@ -782,14 +823,23 @@ input:focus{border-color:rgba(53,224,176,.55)}
     $("lastRun").textContent = last ? "最近 " + bjClock(last.timestamp) : "今日未运行";
 
     const grid = $("platformGrid");
+    const yesterday = bjDate(new Date(Date.now() - 86400000));
     grid.innerHTML = PLATFORMS.map(([key,name]) => {
       const e = todayEvent(key) || latestEvent(key);
       const isToday = e && bjDate(e.timestamp) === today;
-      const meta = e ? (STATUS[e.checkin_status] || STATUS.unknown) : {label:"未运行",cls:"unk"};
-      const pts = pointsText(e);
+      const evDay = e ? bjDate(e.timestamp) : "";
+      const baseMeta = e ? (STATUS[e.checkin_status] || STATUS.unknown) : {label:"未运行",cls:"unk"};
+      let meta = baseMeta;
+      if (e && !isToday) {
+        const dayLabel = evDay === yesterday ? "昨日" : evDay.slice(5);
+        const statusLabel = baseMeta.cls === "ok" ? "已签" : baseMeta.label;
+        meta = {label: dayLabel + statusLabel, cls:"skip"};
+      }
+      const pts = pointsText(e, isToday);
       const time = e ? (isToday ? "今天 " + bjClock(e.timestamp) : bjShort(e.timestamp)) : "暂无记录";
       const site = key.startsWith("custom_") ? customSites.find((s) => s.key === key) : null;
-      const msg = e ? String(e.message || "")
+      const staleNote = e && !isToday ? (evDay === yesterday ? "昨日记录；" : evDay + " 记录；") : "";
+      const msg = e ? staleNote + String(e.message || "")
         : (site ? (site.synced ? "已同步云端，等待首次运行" : "尚未同步到云端") : "还没有运行记录");
       const note = key === "workbuddy" ? "签到累计积分与 App 我的积分为两套余额；"
         : (site ? "自定义站点；" : "");
@@ -878,6 +928,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
 
   async function loadAll(silent){
     if (state.loading) return;
+    if (!silent) { state.sha = ""; state.shaAt = 0; }
     state.loading = true;
     $("refreshBtn").classList.add("spin");
     if (!silent) {
@@ -951,6 +1002,12 @@ input:focus{border-color:rgba(53,224,176,.55)}
       toast("请先在设置里粘贴 GitHub PAT");
       return;
     }
+    const active = await findRunningRun();
+    if (active && Date.now() - new Date(active.created_at).getTime() < 25 * 60 * 1000) {
+      watchRun(active);
+      toast("已有云端运行在进行，直接查看这次");
+      return;
+    }
     $("runBtn").disabled = true;
     setRunStatus("正在触发云端签到…", "");
     const url = "https://api.github.com/repos/" + state.repo + "/actions/workflows/checkin.yml/dispatches";
@@ -962,6 +1019,28 @@ input:focus{border-color:rgba(53,224,176,.55)}
     }
     state.dispatchAt = Date.now();
     setRunStatus("已触发，等待 GitHub 分配运行…", "");
+    clearInterval(state.runTimer);
+    state.runTimer = setInterval(pollRun, 5000);
+    setTimeout(() => { clearInterval(state.runTimer); $("runBtn").disabled = false; }, 10 * 60 * 1000);
+  }
+
+  async function findRunningRun(){
+    const res = await httpRequest("GET",
+      "https://api.github.com/repos/" + state.repo + "/actions/runs?status=in_progress&per_page=1",
+      ghHeaders());
+    if (res.status !== 200) return null;
+    try {
+      const data = JSON.parse(res.body);
+      return data && data.workflow_runs && data.workflow_runs[0] || null;
+    } catch(e) {
+      return null;
+    }
+  }
+
+  function watchRun(run){
+    state.dispatchAt = new Date(run.created_at).getTime();
+    $("runBtn").disabled = true;
+    setRunStatus("已有运行在进行… #" + run.run_number, "");
     clearInterval(state.runTimer);
     state.runTimer = setInterval(pollRun, 5000);
     setTimeout(() => { clearInterval(state.runTimer); $("runBtn").disabled = false; }, 10 * 60 * 1000);
@@ -992,8 +1071,10 @@ input:focus{border-color:rgba(53,224,176,.55)}
       } else {
         setRunStatus("运行结束：部分站点未成功，云端数据同步中…", "skip");
       }
-      setTimeout(() => loadAll(true), 12000);
-      setTimeout(() => loadAll(true), 35000);
+      state.sha = "";
+      state.shaAt = 0;
+      setTimeout(() => loadAll(true), 1200);
+      setTimeout(() => loadAll(true), 6000);
     } else {
       setRunStatus("运行中… #" + run.run_number + "（" + run.status + "）", "");
     }
