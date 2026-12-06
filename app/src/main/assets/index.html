@@ -1005,7 +1005,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
     const active = await findRunningRun();
     if (active && Date.now() - new Date(active.created_at).getTime() < 25 * 60 * 1000) {
       watchRun(active);
-      toast("已有云端运行在进行，直接查看这次");
+      toast("云端正在后台运行，完成会自动更新");
       return;
     }
     $("runBtn").disabled = true;
@@ -1018,10 +1018,12 @@ input:focus{border-color:rgba(53,224,176,.55)}
       return;
     }
     state.dispatchAt = Date.now();
-    setRunStatus("已触发，等待 GitHub 分配运行…", "");
+    setRunStatus("已提交后台签到，完成会自动更新（不用停留）", "ok");
+    $("lastRun").textContent = "云端后台运行中…";
+    toast("已提交，后台签到中");
     clearInterval(state.runTimer);
-    state.runTimer = setInterval(pollRun, 5000);
-    setTimeout(() => { clearInterval(state.runTimer); $("runBtn").disabled = false; }, 10 * 60 * 1000);
+    state.runTimer = setInterval(pollRun, 10000);
+    setTimeout(() => { $("runBtn").disabled = false; }, 8000);
   }
 
   async function findRunningRun(){
@@ -1040,10 +1042,11 @@ input:focus{border-color:rgba(53,224,176,.55)}
   function watchRun(run){
     state.dispatchAt = new Date(run.created_at).getTime();
     $("runBtn").disabled = true;
-    setRunStatus("已有运行在进行… #" + run.run_number, "");
+    setRunStatus("云端后台运行中（不用停留），完成会自动更新", "skip");
+    $("lastRun").textContent = "云端后台运行中…";
     clearInterval(state.runTimer);
-    state.runTimer = setInterval(pollRun, 5000);
-    setTimeout(() => { clearInterval(state.runTimer); $("runBtn").disabled = false; }, 10 * 60 * 1000);
+    state.runTimer = setInterval(pollRun, 10000);
+    setTimeout(() => { $("runBtn").disabled = false; }, 8000);
   }
 
   async function pollRun(){
@@ -1077,7 +1080,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
       setTimeout(() => loadAll(true), 1200);
       setTimeout(() => loadAll(true), 6000);
     } else {
-      setRunStatus("运行中… #" + run.run_number + "（" + run.status + "）", "");
+      setRunStatus("后台运行中…（完成自动更新，不用停留）", "");
     }
   }
 
