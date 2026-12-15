@@ -132,11 +132,6 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void httpPatchAsync(String url, String headersJson, String body, String callbackId) {
-            dispatchAsync("PATCH", url, headersJson, body, callbackId);
-        }
-
-        @JavascriptInterface
         public String decryptDeviceBundle(String bundleJson, String key) {
             JSONObject out = new JSONObject();
             try {

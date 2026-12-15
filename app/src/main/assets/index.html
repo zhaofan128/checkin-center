@@ -442,8 +442,6 @@ input:focus{border-color:rgba(53,224,176,.55)}
           window.Bridge.httpGetAsync(url, JSON.stringify(headers || {}), id);
         } else if (method === "PUT") {
           window.Bridge.httpPutAsync(url, JSON.stringify(headers || {}), body == null ? "" : body, id);
-        } else if (method === "PATCH" && window.Bridge.httpPatchAsync) {
-          window.Bridge.httpPatchAsync(url, JSON.stringify(headers || {}), body == null ? "" : body, id);
         } else {
           window.Bridge.httpPostAsync(url, JSON.stringify(headers || {}), body == null ? "" : body, id);
         }
@@ -996,63 +994,28 @@ input:focus{border-color:rgba(53,224,176,.55)}
     return {sha: meta.sha, text};
   }
 
-  async function gitJson(method, path, payload, timeoutMs){
-    const res = await httpRequest(method,
-      "https://api.github.com/repos/" + state.repo + path,
-      Object.assign(ghHeaders(), payload ? {"Content-Type":"application/json"} : {}),
-      payload ? JSON.stringify(payload) : null, timeoutMs || 15000);
-    if (res.status !== 200 && res.status !== 201) {
-      const err = new Error("GitHub " + method + " " + path + " 失败 HTTP " + res.status
-        + " " + String(res.body || "").slice(0, 100));
-      err.status = res.status;
-      throw err;
-    }
-    try { return JSON.parse(res.body || "{}"); } catch(e) { return {}; }
+  async function writeRepoFile(path, text, message, sha){
+    return httpRequest("PUT",
+      "https://api.github.com/repos/" + state.repo + "/contents/" + path,
+      Object.assign(ghHeaders(), {"Content-Type":"application/json"}),
+      JSON.stringify({message, content: utf8ToB64(text), sha, branch:"main"}), 20000);
   }
 
-  function mergeLines(text, lines){
-    const existing = new Set(String(text || "").split(/\r?\n/)
-      .map((line) => line.trim()).filter(Boolean));
-    const fresh = lines.filter((line) => line && !existing.has(String(line).trim()));
-    if (!fresh.length) return {text: String(text || ""), added: 0};
-    const base = text && !/\n$/.test(text) ? text + "\n" : String(text || "");
-    return {text: base + fresh.join("\n") + "\n", added: fresh.length};
-  }
-
-  async function commitRepoFiles(files, message){
+  async function appendRepoLines(path, lines, message){
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        const ref = await gitJson("GET", "/git/ref/heads/main");
-        const head = ref && ref.object && ref.object.sha;
-        if (!head) throw new Error("读取分支失败");
-        const headCommit = await gitJson("GET", "/git/commits/" + head);
-        const baseTree = headCommit && headCommit.tree && headCommit.tree.sha;
-        if (!baseTree) throw new Error("读取 tree 失败");
-        const entries = [];
-        for (const file of files) {
-          const blob = await gitJson("POST", "/git/blobs",
-            {content: utf8ToB64(file.text), encoding: "base64"});
-          if (!blob.sha) throw new Error("创建 blob 失败");
-          entries.push({path: file.path, mode: "100644", type: "blob", sha: blob.sha});
-        }
-        const tree = await gitJson("POST", "/git/trees", {base_tree: baseTree, tree: entries});
-        if (!tree.sha) throw new Error("创建 tree 失败");
-        const commit = await gitJson("POST", "/git/commits",
-          {message, tree: tree.sha, parents: [head]});
-        if (!commit.sha) throw new Error("创建 commit 失败");
-        const res = await httpRequest("PATCH",
-          "https://api.github.com/repos/" + state.repo + "/git/refs/heads/main",
-          Object.assign(ghHeaders(), {"Content-Type":"application/json"}),
-          JSON.stringify({sha: commit.sha}), 15000);
-        if (res.status === 200) return true;
-        if (res.status !== 409 && res.status !== 422) {
-          throw new Error("更新分支失败 HTTP " + res.status);
-        }
-      } catch(e) {
-        if (attempt === 2) throw e;
-      }
+      const current = await readRepoFile(path);
+      const existing = new Set(String(current.text || "").split(/\r?\n/)
+        .map((line) => line.trim()).filter(Boolean));
+      const fresh = lines.filter((line) => line && !existing.has(String(line).trim()));
+      if (!fresh.length) return false;
+      const base = current.text && !/\n$/.test(current.text) ? current.text + "\n" : current.text;
+      const res = await writeRepoFile(path, base + fresh.join("\n") + "\n", message, current.sha);
+      if (res.status === 200 || res.status === 201) return true;
+      if (res.status === 409 || res.status === 422) continue;
+      throw new Error("写入 " + path + " 失败 HTTP " + res.status + " "
+        + String(res.body || "").slice(0, 120));
     }
-    throw new Error("提交冲突，稍后自动重试");
+    throw new Error("写入 " + path + " 冲突，稍后自动重试");
   }
 
   async function pushPhoneRun(events){
@@ -1062,15 +1025,8 @@ input:focus{border-color:rgba(53,224,176,.55)}
     const eventLines = events.slice()
       .sort((a, b) => String(a.timestamp || "").localeCompare(String(b.timestamp || "")))
       .map((event) => JSON.stringify(event));
-    const runLog = await readRepoFile("history/run.log");
-    const eventFile = await readRepoFile("history/events.jsonl");
-    const nextRunLog = mergeLines(runLog.text, [line]);
-    const nextEvents = mergeLines(eventFile.text, eventLines);
-    if (!nextRunLog.added && !nextEvents.added) return false;
-    await commitRepoFiles([
-      {path: "history/events.jsonl", text: nextEvents.text},
-      {path: "history/run.log", text: nextRunLog.text}
-    ], message);
+    await appendRepoLines("history/events.jsonl", eventLines, message);
+    await appendRepoLines("history/run.log", [line], message);
     return true;
   }
 
