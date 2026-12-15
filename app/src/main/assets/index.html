@@ -267,13 +267,13 @@ input:focus{border-color:rgba(53,224,176,.55)}
         <h2>连接</h2>
         <label>GitHub 仓库</label>
         <input id="repoInput" type="text" placeholder="zhaofan128/auto-checkin" autocapitalize="none" spellcheck="false">
-        <label>GitHub PAT（仅用于触发签到）</label>
+        <label>GitHub PAT（触发签到 / 同步记录）</label>
         <input id="patInput" type="password" placeholder="已保存，留空不修改" autocomplete="off">
         <div class="settings-actions">
           <button class="primary" id="saveBtn">保存</button>
           <button class="ghost" id="clearPatBtn">清除 PAT</button>
         </div>
-        <p class="hint">查看状态不需要 PAT。触发签到需要 GitHub PAT 的 Actions 写权限；PAT 只保存在本机，App 不会上传。</p>
+        <p class="hint">查看状态不需要 PAT。触发云端签到、把手机签到记录写回仓库需要 GitHub PAT 的 Actions/Contents 写权限；PAT 只保存在本机，App 不会上传。</p>
       </div>
 
       <div class="card settings-card">
@@ -295,7 +295,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
 
       <div class="card settings-card">
         <h2>手机签到（本机）</h2>
-        <p class="hint">手机直接调用各平台接口，通常几秒完成；星流公益（原暮色）需要人机验证，由云端负责。云端每天 06:20 / 09:10 / 13:30 自动兜底，手机没网或没打开 App 时会补签。</p>
+        <p class="hint">手机直接调用各平台接口，通常几秒完成；每次签到前会自动拉取云端最新凭证，签到结果写回仓库的 history 记录（需要 PAT）。星流公益（原暮色）需要人机验证，由云端负责。云端每天 06:20 / 09:10 / 13:30 自动兜底，手机没网或没打开 App 时会补签。</p>
         <label>手机签到密钥</label>
         <input id="deviceKeyInput" type="password" placeholder="粘贴设备同步密钥" autocomplete="off">
         <label style="display:flex;align-items:center;gap:8px;margin-top:10px">
@@ -427,12 +427,12 @@ input:focus{border-color:rgba(53,224,176,.55)}
     try { p.resolve(JSON.parse(raw)); } catch(e) { p.reject(e); }
   };
 
-  function bridgeRequest(method, url, headers, body){
+  function bridgeRequest(method, url, headers, body, timeoutMs){
     return new Promise((resolve, reject) => {
       const id = "r" + (++bridgeSeq);
       const timer = setTimeout(() => {
         if (pending.has(id)) { pending.delete(id); reject(new Error("请求超时")); }
-      }, 25000);
+      }, timeoutMs || 25000);
       pending.set(id, {
         resolve: (v) => { clearTimeout(timer); resolve(v); },
         reject: (e) => { clearTimeout(timer); reject(e); }
@@ -453,27 +453,33 @@ input:focus{border-color:rgba(53,224,176,.55)}
     });
   }
 
-  async function httpRequest(method, url, headers, body){
+  async function httpRequest(method, url, headers, body, timeoutMs){
     headers = headers || {};
-    if (window.Bridge) return bridgeRequest(method, url, headers, body);
+    if (window.Bridge) return bridgeRequest(method, url, headers, body, timeoutMs);
+    const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs || 25000) : null;
     try {
       const res = await fetch(url, {
         method, headers,
-        body: method === "GET" ? undefined : body
+        body: method === "GET" ? undefined : body,
+        signal: ctl ? ctl.signal : undefined
       });
       return {status:res.status, body:await res.text()};
     } catch(e) {
       return {status:0, error:String(e)};
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 
-  async function latestSha(){
+  async function latestSha(force){
     if (!state.hasPat) return "";
+    if (force) { state.sha = ""; state.shaAt = 0; }
     if (state.sha && Date.now() - state.shaAt < 8000) return state.sha;
     if (state.shaPromise) return state.shaPromise;
     state.shaPromise = (async () => {
       const res = await httpRequest("GET",
-        "https://api.github.com/repos/" + state.repo + "/commits/main", ghHeaders());
+        "https://api.github.com/repos/" + state.repo + "/commits/main", ghHeaders(), null, 6000);
       if (res.status === 200) {
         try {
           const data = JSON.parse(res.body);
@@ -508,7 +514,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
     ] : [];
     async function race(urls){
       const attempts = urls.map(async (url) => {
-        const res = await httpRequest("GET", url);
+        const res = await httpRequest("GET", url, null, null, 8000);
         if (res.status !== 200) throw new Error("HTTP " + res.status);
         return Object.assign({}, res, {url});
       });
@@ -693,6 +699,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
   const PHONE_EVENTS_STORE = "cc_phone_events";
   const PHONE_AUTO_STORE = "cc_phone_auto";
   const PHONE_PENDING_STORE = "cc_phone_pending";
+  const PHONE_SYNCED_STORE = "cc_phone_synced_runs";
   const PHONE_SECRET_MAP = {
     workbuddy: "WB_RT",
     traework: "TRAE_CREDS",
@@ -723,21 +730,33 @@ input:focus{border-color:rgba(53,224,176,.55)}
     if (el) el.textContent = text;
   }
 
-  async function fetchRepoFile(path){
-    const sha = await latestSha();
+  async function fetchRepoFile(path, force){
+    const sha = await latestSha(force);
     const stamp = "?t=" + Date.now();
-    const urls = [];
+    const freshUrls = [];
     if (sha) {
-      urls.push("https://raw.githubusercontent.com/" + state.repo + "/" + sha + "/" + path);
-      urls.push("https://ghproxy.net/https://raw.githubusercontent.com/" + state.repo + "/" + sha + "/" + path);
-      urls.push("https://cdn.jsdelivr.net/gh/" + state.repo + "@" + sha + "/" + path);
+      freshUrls.push("https://raw.githubusercontent.com/" + state.repo + "/" + sha + "/" + path);
+      freshUrls.push("https://ghproxy.net/https://raw.githubusercontent.com/" + state.repo + "/" + sha + "/" + path);
+      freshUrls.push("https://cdn.jsdelivr.net/gh/" + state.repo + "@" + sha + "/" + path);
     }
-    urls.push("https://raw.githubusercontent.com/" + state.repo + "/main/" + path + stamp);
-    urls.push("https://ghproxy.net/https://raw.githubusercontent.com/" + state.repo + "/main/" + path + stamp);
-    for (const url of urls) {
-      const res = await httpRequest("GET", url);
-      if (res.status === 200 && String(res.body || "").trim()) return res.body;
+    const mainUrls = [
+      "https://raw.githubusercontent.com/" + state.repo + "/main/" + path + stamp,
+      "https://ghproxy.net/https://raw.githubusercontent.com/" + state.repo + "/main/" + path + stamp,
+      "https://cdn.jsdelivr.net/gh/" + state.repo + "@main/" + path + stamp
+    ];
+    async function race(urls){
+      return Promise.any(urls.map(async (url) => {
+        const res = await httpRequest("GET", url, null, null, 8000);
+        if (res.status !== 200 || !String(res.body || "").trim()) {
+          throw new Error("HTTP " + res.status);
+        }
+        return res.body;
+      }));
     }
+    if (freshUrls.length) {
+      try { return await race(freshUrls); } catch(e) {}
+    }
+    try { return await race(mainUrls); } catch(e) {}
     throw new Error("云端还没有生成手机凭证，等下一次云端运行后再试");
   }
 
@@ -754,15 +773,29 @@ input:focus{border-color:rgba(53,224,176,.55)}
       return false;
     }
     try {
-      const raw = await fetchRepoFile("state/device-credentials.enc");
+      const raw = await fetchRepoFile("state/device-credentials.enc", true);
       const bundle = JSON.parse(raw);
+      const bundleAt = Date.parse(bundle.updated_at || "") || Date.now();
       const decrypted = JSON.parse(window.Bridge.decryptDeviceBundle(JSON.stringify(bundle), key));
       if (!decrypted.ok) throw new Error(decrypted.error || "解密失败");
-      const creds = JSON.parse(decrypted.data || "{}");
+      const incoming = JSON.parse(decrypted.data || "{}");
+      const localCreds = loadDeviceCreds();
+      const latest = latestPhoneEventsByPlatform();
+      const creds = Object.assign({}, incoming);
+      let kept = 0;
+      for (const name of Object.keys(incoming)) {
+        const event = latest[name];
+        const eventAt = event ? Date.parse(event.timestamp || "") : 0;
+        const ok = event && (event.checkin_status === "success" || event.checkin_status === "already_checked");
+        if (localCreds[name] && ok && eventAt > bundleAt) {
+          creds[name] = localCreds[name];
+          kept += 1;
+        }
+      }
       localStorage.setItem(DEVICE_KEY_STORE, key);
       saveDeviceCreds(creds);
       const count = Object.keys(creds).length;
-      phoneStatus("凭证已同步：" + count + " 个平台");
+      phoneStatus("凭证已同步：" + count + " 个平台" + (kept ? "（保留本机 " + kept + " 个新令牌）" : ""));
       if (!silent) toast("凭证已同步（" + count + " 个平台）");
       return true;
     } catch(e) {
@@ -852,16 +885,206 @@ input:focus{border-color:rgba(53,224,176,.55)}
     savePendingRotations(failed);
   }
 
+  function loadSyncedRuns(){
+    const list = loadJsonStore(PHONE_SYNCED_STORE, []);
+    return Array.isArray(list) ? list : [];
+  }
+  function saveSyncedRuns(list){
+    localStorage.setItem(PHONE_SYNCED_STORE, JSON.stringify((list || []).slice(-200)));
+  }
+
+  function latestPhoneEventsByPlatform(){
+    const latest = {};
+    for (const event of loadPhoneEvents()) {
+      if (!event || !event.platform) continue;
+      const prev = latest[event.platform];
+      if (!prev || String(event.timestamp || "") > String(prev.timestamp || "")) {
+        latest[event.platform] = event;
+      }
+    }
+    return latest;
+  }
+
+  const CLOUD_STATUS_LABELS = {
+    success:"成功", already_checked:"已签到", failed:"失败", skipped:"跳过", unknown:"未知"
+  };
+
+  function phoneRuns(){
+    const groups = {};
+    for (const event of loadPhoneEvents()) {
+      if (!event || !event.run_id || !event.platform) continue;
+      if (!groups[event.run_id]) groups[event.run_id] = [];
+      groups[event.run_id].push(event);
+    }
+    return groups;
+  }
+
+  function newestStamp(events){
+    let best = "";
+    let bestAt = 0;
+    for (const event of events) {
+      const at = Date.parse(event.timestamp || "");
+      if (at && (!bestAt || at > bestAt)) { bestAt = at; best = String(event.timestamp); }
+    }
+    return best;
+  }
+
+  function bjIsoStamp(value){
+    const d = new Date(value);
+    if (isNaN(d)) return "";
+    const parts = {};
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+    }).formatToParts(d).forEach((part) => { parts[part.type] = part.value; });
+    const hour = parts.hour === "24" ? "00" : parts.hour;
+    return parts.year + "-" + parts.month + "-" + parts.day + "T"
+      + hour + ":" + parts.minute + ":" + parts.second + "+08:00";
+  }
+
+  function buildPhoneRunLine(events){
+    const order = PLATFORMS.map((p) => p[0]);
+    const rank = (key) => {
+      const index = order.indexOf(key);
+      return index < 0 ? order.length : index;
+    };
+    const sorted = events.slice().sort((a, b) => rank(a.platform) - rank(b.platform));
+    const parts = sorted.map((event) =>
+      event.platform + ":" + (CLOUD_STATUS_LABELS[event.checkin_status] || event.checkin_status));
+    const stamp = bjIsoStamp(newestStamp(events));
+    return stamp && parts.length ? stamp + " | " + parts.join(" ") : "";
+  }
+
+  function b64ToUtf8(value){
+    const clean = String(value || "").replace(/\s+/g, "");
+    if (!clean) return "";
+    const bin = atob(clean);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder("utf-8").decode(bytes);
+  }
+
+  function utf8ToB64(text){
+    const bytes = new TextEncoder().encode(String(text || ""));
+    let bin = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  async function readRepoFile(path){
+    const res = await httpRequest("GET",
+      "https://api.github.com/repos/" + state.repo + "/contents/" + path + "?ref=main",
+      ghHeaders(), null, 12000);
+    if (res.status !== 200) {
+      throw new Error("读取 " + path + " 失败 HTTP " + res.status);
+    }
+    let meta = {};
+    try { meta = JSON.parse(res.body || "{}"); } catch(e) { meta = {}; }
+    if (!meta.sha) throw new Error("读取 " + path + " 缺少 sha");
+    let text = meta.content ? b64ToUtf8(meta.content) : "";
+    if (!text) {
+      const raw = await httpRequest("GET",
+        "https://raw.githubusercontent.com/" + state.repo + "/" + meta.sha + "/" + path,
+        null, null, 8000);
+      if (raw.status === 200) text = raw.body || "";
+    }
+    return {sha: meta.sha, text};
+  }
+
+  async function writeRepoFile(path, text, message, sha){
+    return httpRequest("PUT",
+      "https://api.github.com/repos/" + state.repo + "/contents/" + path,
+      Object.assign(ghHeaders(), {"Content-Type":"application/json"}),
+      JSON.stringify({message, content: utf8ToB64(text), sha, branch:"main"}), 20000);
+  }
+
+  async function appendRepoLines(path, lines, message){
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const current = await readRepoFile(path);
+      const existing = new Set(String(current.text || "").split(/\r?\n/)
+        .map((line) => line.trim()).filter(Boolean));
+      const fresh = lines.filter((line) => line && !existing.has(String(line).trim()));
+      if (!fresh.length) return false;
+      const base = current.text && !/\n$/.test(current.text) ? current.text + "\n" : current.text;
+      const res = await writeRepoFile(path, base + fresh.join("\n") + "\n", message, current.sha);
+      if (res.status === 200 || res.status === 201) return true;
+      if (res.status === 409 || res.status === 422) continue;
+      throw new Error("写入 " + path + " 失败 HTTP " + res.status + " "
+        + String(res.body || "").slice(0, 120));
+    }
+    throw new Error("写入 " + path + " 冲突，稍后自动重试");
+  }
+
+  async function pushPhoneRun(events){
+    const line = buildPhoneRunLine(events);
+    if (!line) return false;
+    const message = "phone checkin " + line.slice(0, 19);
+    const eventLines = events.slice()
+      .sort((a, b) => String(a.timestamp || "").localeCompare(String(b.timestamp || "")))
+      .map((event) => JSON.stringify(event));
+    await appendRepoLines("history/events.jsonl", eventLines, message);
+    await appendRepoLines("history/run.log", [line], message);
+    return true;
+  }
+
+  let phoneSyncing = false;
+  async function pushUnsyncedPhoneRuns(quiet){
+    if (!state.hasPat || phoneSyncing) return 0;
+    const synced = new Set(loadSyncedRuns());
+    const cutoff = Date.now() - 3 * 86400000;
+    const todo = Object.entries(phoneRuns()).filter(([runId, events]) => {
+      if (synced.has(runId)) return false;
+      const stamp = newestStamp(events);
+      return !!stamp && new Date(stamp).getTime() >= cutoff;
+    });
+    if (!todo.length) return 0;
+    phoneSyncing = true;
+    let done = 0;
+    try {
+      for (const [runId, events] of todo) {
+        try {
+          await pushPhoneRun(events);
+          synced.add(runId);
+          saveSyncedRuns(Array.from(synced));
+          done += 1;
+        } catch(e) {
+          phoneStatus("记录同步失败：" + (e && e.message ? e.message : e));
+          break;
+        }
+      }
+    } finally {
+      phoneSyncing = false;
+    }
+    if (done) {
+      if (!quiet) phoneStatus("手机签到记录已同步到 GitHub");
+      for (const file of ["history/events.jsonl", "history/run.log"]) {
+        httpRequest("GET", "https://purge.jsdelivr.net/gh/" + state.repo + "@main/" + file,
+          null, null, 8000);
+      }
+      state.sha = "";
+      state.shaAt = 0;
+      setTimeout(() => loadAll(true), 1500);
+    }
+    return done;
+  }
+
   async function runPhoneCheckin(manual){
     if (deviceRunning) return;
-    let creds = loadDeviceCreds();
-    if (!Object.keys(creds).length) {
-      const ok = await syncDeviceCreds(true);
-      if (!ok) return;
-      creds = loadDeviceCreds();
-    }
     deviceRunning = true;
     $("phoneRunBtn").disabled = true;
+    const hadCreds = Object.keys(loadDeviceCreds()).length > 0;
+    if (!hadCreds) phoneStatus("正在同步云端凭证…");
+    let freshCreds = false;
+    try { freshCreds = await syncDeviceCreds(true); } catch(e) { freshCreds = false; }
+    if (!freshCreds && !hadCreds) {
+      deviceRunning = false;
+      $("phoneRunBtn").disabled = false;
+      return;
+    }
+    const creds = loadDeviceCreds();
     phoneStatus("手机签到中…");
     try {
       const cfg = bridgeGetConfig();
@@ -899,6 +1122,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
       localStorage.setItem(PHONE_DATE_STORE, bjDate(new Date()));
       renderOverview();
       renderRecords();
+      pushUnsyncedPhoneRuns(true);
       if (manual) toast("手机签到完成");
     } catch(e) {
       phoneStatus("手机签到失败：" + (e && e.message ? e.message : e));
@@ -926,10 +1150,6 @@ input:focus{border-color:rgba(53,224,176,.55)}
       return event && (event.checkin_status === "success" || event.checkin_status === "already_checked");
     });
     if (allDone) { phoneStatus("今日已完成，无需手机签到"); return; }
-    if (!Object.keys(loadDeviceCreds()).length) {
-      const ok = await syncDeviceCreds(true);
-      if (!ok) return;
-    }
     await runPhoneCheckin(false);
   }
 
@@ -1164,6 +1384,20 @@ input:focus{border-color:rgba(53,224,176,.55)}
       const meta = STATUS[m.checkin_status] || STATUS.unknown;
       records.push({time:m.timestamp, items:[{name:"星流公益", status:meta.label, cls:meta.cls}]});
     }
+    const knownTimes = new Set(records.map((r) => String(r.time || "").slice(0, 19)));
+    for (const events of Object.values(phoneRuns())) {
+      const stamp = bjIsoStamp(newestStamp(events));
+      if (!stamp || knownTimes.has(stamp.slice(0, 19))) continue;
+      const items = events.slice()
+        .sort((a, b) => String(a.timestamp || "").localeCompare(String(b.timestamp || "")))
+        .map((event) => {
+          const meta = STATUS[event.checkin_status] || STATUS.unknown;
+          return {name: NAME[event.platform] || event.platform, status: meta.label, cls: meta.cls};
+        });
+      if (!items.length) continue;
+      records.push({time: stamp, items});
+      knownTimes.add(stamp.slice(0, 19));
+    }
     const visible = records.filter((r) => r.items.length);
     visible.sort((a,b) => new Date(b.time) - new Date(a.time));
     const list = $("recordsList");
@@ -1199,16 +1433,34 @@ input:focus{border-color:rgba(53,224,176,.55)}
     }
   }
 
+  function hydrateFromCache(){
+    const cached = readCache();
+    if (!cached) return false;
+    state.events = cached.events || [];
+    state.musec = cached.musec || [];
+    state.runs = cached.runs || [];
+    state.cached = true;
+    state.cacheTime = cached.time;
+    state.lastUpdate = cached.time ? new Date(cached.time) : null;
+    mergeSavedPhoneEvents();
+    renderOverview();
+    renderRecords();
+    return true;
+  }
+
   async function loadAll(silent){
     if (state.loading) return;
     if (!silent) { state.sha = ""; state.shaAt = 0; }
     state.loading = true;
     $("refreshBtn").classList.add("spin");
+    const hasData = !!(state.events.length || state.musec.length || state.runs.length);
     if (!silent) {
       $("errorBanner").classList.add("hidden");
       $("cacheBanner").classList.add("hidden");
-      $("lastRun").textContent = "加载中…";
-      $("platformGrid").innerHTML = Array.from({length:6}, () => '<div class="skeleton"></div>').join("");
+      if (!hasData) {
+        $("lastRun").textContent = "加载中…";
+        $("platformGrid").innerHTML = Array.from({length:6}, () => '<div class="skeleton"></div>').join("");
+      }
     }
     try {
       const [ev, mu, rl] = await Promise.all([
@@ -1380,6 +1632,7 @@ input:focus{border-color:rgba(53,224,176,.55)}
     toast("已保存");
     loadAll(false);
     syncRotatedSecrets({});
+    pushUnsyncedPhoneRuns();
   });
   $("clearPatBtn").addEventListener("click", () => {
     const cfg = bridgeClearPat();
@@ -1462,9 +1715,12 @@ input:focus{border-color:rgba(53,224,176,.55)}
   $("deviceKeyInput").placeholder = localStorage.getItem(DEVICE_KEY_STORE)
     ? "已保存，留空不修改" : "粘贴设备同步密钥";
   $("phoneAutoInput").checked = localStorage.getItem(PHONE_AUTO_STORE) !== "0";
-  syncRotatedSecrets({});
-  loadAll(false);
-  setTimeout(maybeAutoPhone, 3500);
+  hydrateFromCache();
+  loadAll(false).then(() => {
+    syncRotatedSecrets({});
+    setTimeout(maybeAutoPhone, 600);
+    pushUnsyncedPhoneRuns();
+  });
 })();
 </script>
 </body>

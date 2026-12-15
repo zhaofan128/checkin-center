@@ -47,9 +47,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (!Python.isStarted()) {
-            Python.start(new AndroidPlatform(getApplicationContext()));
-        }
         getWindow().setStatusBarColor(Color.parseColor("#070D18"));
         getWindow().setNavigationBarColor(Color.parseColor("#070D18"));
 
@@ -172,6 +169,11 @@ public class MainActivity extends Activity {
             new Thread(() -> {
                 String result;
                 try {
+                    synchronized (MainActivity.class) {
+                        if (!Python.isStarted()) {
+                            Python.start(new AndroidPlatform(getApplicationContext()));
+                        }
+                    }
                     PyObject module = Python.getInstance().getModule("mobile_entry");
                     result = module.callAttr("run", configJson).toString();
                 } catch (Throwable exc) {
@@ -240,8 +242,8 @@ public class MainActivity extends Activity {
             URL target = new URL(url);
             conn = (HttpURLConnection) target.openConnection();
             conn.setRequestMethod(method);
-            conn.setConnectTimeout(20000);
-            conn.setReadTimeout(30000);
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(20000);
             conn.setInstanceFollowRedirects(true);
             conn.setRequestProperty("User-Agent", "CheckinCenter/1.0 (Android)");
             conn.setRequestProperty("Accept", "application/json, text/plain, */*");

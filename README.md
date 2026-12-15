@@ -16,7 +16,7 @@
 
 ## 安装
 
-1. 下载 `checkin-center-v1.6.4.apk`
+1. 下载 `checkin-center-v1.6.5.apk`
 2. Android 8.0+，允许“安装未知来源应用”
 3. 打开即可查看状态，**不需要 PAT**
 4. 如需在 App 里点“立即签到”或同步自定义站点：设置 → 粘贴 GitHub PAT → 保存
@@ -33,6 +33,8 @@ App 读取公开仓库的 history 文件：
 - `history/musec.log`：星流公益签到结果
 
 平台 token、Cookie 全部保存在 GitHub Secrets，App 不接触。
+
+手机本机签到完成后，会把本次结果追加写回 `history/events.jsonl` 与 `history/run.log`（需要 PAT，写入冲突会自动重试），所以 GitHub 上也能看到手机签到记录。
 
 ## 自动签到时间
 
@@ -123,6 +125,13 @@ gradle assembleDebug
 - “立即签到”改为即点即走：1 秒内返回，后台运行，完成后自动刷新
 - 不再让你盯着“运行中”等待；平时每天 3 次定时签到，打开 App 直接看结果
 - 云端并行 + 缓存优化后，实测整条运行约 1 分 06 秒
+
+### v1.6.5
+- 启动即显示本地缓存，不再等云端数据回来才渲染；网络请求增加超时上限，慢网也不至于白屏几十秒
+- 手机签到前自动拉取云端最新凭证（按 `updated_at` 判断新旧），修复云端轮换后手机仍用旧 token 导致的 401/400/526 失败
+- 手机签到结果自动写回 `history/run.log` 和 `history/events.jsonl`，GitHub 上能直接看到手机签到记录
+- “记录”页合并展示手机签到，云端已记录的同一次运行自动去重
+- Python 运行时改为首次手机签到时才启动，冷启动更快；自动手机签到等云端数据加载完再执行，避免重复签到
 
 ### v1.6.4
 - 支持新版 New-API 的 Cookie 会话识别（token 不再存 localStorage 的站点也能自动识别）
