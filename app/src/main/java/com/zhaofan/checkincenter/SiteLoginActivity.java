@@ -39,10 +39,25 @@ public class SiteLoginActivity extends Activity {
     private static final String HOOK_JS = String.join("\n",
             "(function(){",
             "  if (window.__ccHook) return; window.__ccHook = true;",
+            "  function sub2Token(){",
+            "    try { return String(localStorage.getItem('auth_token') || ''); } catch(e){ return ''; }",
+            "  }",
+            "  function reportSub2(){",
+            "    var t = sub2Token();",
+            "    if (!t || window.__ccSub2 === t) return;",
+            "    window.__ccSub2 = t;",
+            "    var r = '', u = '';",
+            "    try {",
+            "      r = String(localStorage.getItem('refresh_token') || '');",
+            "      u = String(localStorage.getItem('auth_user') || '');",
+            "    } catch(e){}",
+            "    try { AndroidSite.onSub2Token(t, r, u, location.href); } catch(e){}",
+            "  }",
             "  function report(token, uid, name){",
             "    if (!token) return;",
             "    token = String(token).replace(/^Bearer\\s+/i, '');",
             "    if (!token) return;",
+            "    if (token === sub2Token()) { reportSub2(); return; }",
             "    if (window.__ccToken === token) return;",
             "    window.__ccToken = token;",
             "    try { AndroidSite.onLoginToken(token, String(uid||''), String(name||''), location.href); } catch(e){}",
@@ -60,6 +75,7 @@ public class SiteLoginActivity extends Activity {
             "    } catch(e){}",
             "  }",
             "  setInterval(grab, 700); grab();",
+            "  setInterval(reportSub2, 700); reportSub2();",
             "  function grabSession(){",
             "    try {",
             "      var raw = localStorage.getItem('user');",
@@ -97,6 +113,7 @@ public class SiteLoginActivity extends Activity {
     private TextView hint;
     private String baseUrl = "";
     private String lastTriedToken = "";
+    private String lastTriedSub2 = "";
     private String lastCookieUid = "";
     private long lastCookieProbeAt = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -179,6 +196,16 @@ public class SiteLoginActivity extends Activity {
             lastTriedToken = token;
             handler.post(() -> hint.setText("已抓取登录信息，正在识别签到…"));
             new Thread(() -> probe(token, userId, username), "site-login-probe").start();
+        }
+
+        @JavascriptInterface
+        public void onSub2Token(String token, String refreshToken, String userJson, String pageUrl) {
+            if (token == null || token.isEmpty() || token.equals(lastTriedSub2)) {
+                return;
+            }
+            lastTriedSub2 = token;
+            handler.post(() -> hint.setText("已抓取 Sub2API 登录信息，正在识别签到…"));
+            new Thread(() -> probeSub2(token, refreshToken, userJson), "site-sub2-probe").start();
         }
 
         @JavascriptInterface
@@ -271,6 +298,156 @@ public class SiteLoginActivity extends Activity {
         }
     }
 
+    private void probeSub2(String token, String refreshToken, String userJson) {
+        try {
+            String access = token;
+            String refresh = refreshToken == null ? "" : refreshToken;
+            JSONObject me = call("GET", baseUrl + "/api/v1/auth/me", bearer(access), null);
+            JSONObject meBody = parse(me.optString("body", ""));
+            if (me.optInt("status", 0) == 401 && !refresh.isEmpty()) {
+                JSONObject refreshed = call("POST", baseUrl + "/api/v1/auth/refresh", null,
+                        "{\"refresh_token\":" + JSONObject.quote(refresh) + "}");
+                JSONObject refreshBody = parse(refreshed.optString("body", ""));
+                JSONObject refreshData = apiData(refreshBody);
+                String freshToken = refreshData == null ? "" : refreshData.optString("access_token", "");
+                if (!freshToken.isEmpty()) {
+                    access = freshToken;
+                    String freshRefresh = refreshData.optString("refresh_token", "");
+                    if (!freshRefresh.isEmpty()) {
+                        refresh = freshRefresh;
+                    }
+                    me = call("GET", baseUrl + "/api/v1/auth/me", bearer(access), null);
+                    meBody = parse(me.optString("body", ""));
+                }
+            }
+            if (me.optInt("status", 0) == 404) {
+                return; // 不是 Sub2API，交给 New-API 探测
+            }
+            JSONObject meData = apiData(meBody);
+            JSONObject user = meData == null ? null : meData.optJSONObject("user");
+            if (user == null) {
+                user = meData;
+            }
+            JSONObject status = call("GET", baseUrl + "/api/v1/ext/checkin/status", bearer(access), null);
+            if (status.optInt("status", 0) == 404) {
+                return;
+            }
+            JSONObject statusBody = parse(status.optString("body", ""));
+            JSONObject data = apiData(statusBody);
+            boolean meOk = apiOk(meBody);
+            boolean statusOk = apiOk(statusBody);
+            boolean enabled = data == null || data.optBoolean("enabled", true);
+            boolean checkedIn = data != null && data.optBoolean("checked_in");
+            double reward = data == null ? 0 : data.optDouble("reward_amount", 0);
+
+            String email = user == null ? "" : user.optString("email", "");
+            String displayName = user == null ? ""
+                    : firstNonEmpty(user.optString("username", ""), user.optString("display_name", ""), email);
+            String resolvedUserId = user == null ? "" : String.valueOf(user.optLong("id", 0));
+            if ("0".equals(resolvedUserId)) {
+                resolvedUserId = "";
+            }
+            if (email.isEmpty() && userJson != null && !userJson.isEmpty()) {
+                JSONObject cached = parse(userJson);
+                email = cached.optString("email", "");
+                if (resolvedUserId.isEmpty()) {
+                    resolvedUserId = String.valueOf(cached.optLong("id", 0));
+                    if ("0".equals(resolvedUserId)) {
+                        resolvedUserId = "";
+                    }
+                }
+                if (displayName.isEmpty()) {
+                    displayName = firstNonEmpty(cached.optString("username", ""), email);
+                }
+            }
+
+            JSONObject out = new JSONObject();
+            out.put("ok", meOk && statusOk);
+            out.put("vendor", "sub2api");
+            out.put("base_url", baseUrl);
+            String name = sub2SiteName();
+            out.put("name", name);
+            out.put("username", email.isEmpty() ? displayName : email);
+            out.put("token", access);
+            out.put("refresh_token", refresh);
+            out.put("user_id", resolvedUserId);
+            out.put("cookies", "");
+            out.put("checkin_supported", statusOk && enabled);
+            out.put("checked_in", checkedIn);
+            out.put("reward_amount", reward);
+            String message = "";
+            if (!meOk) {
+                message = "Sub2API 登录已失效，请重新登录";
+            } else if (!enabled) {
+                message = "该站签到功能未启用";
+            } else if (checkedIn && reward > 0) {
+                message = "今日已签到，获得 " + trimNumber(reward);
+            }
+            out.put("message", message);
+            if (!meOk) {
+                out.put("reason", "auth_expired");
+            } else if (!enabled) {
+                out.put("reason", "checkin_disabled");
+            }
+            deliver(out);
+        } catch (Exception ignored) {
+            // 等下一次轮询重试
+        }
+    }
+
+    private String sub2SiteName() {
+        try {
+            JSONObject res = call("GET", baseUrl + "/api/v1/settings/public", null, null);
+            JSONObject body = parse(res.optString("body", ""));
+            JSONObject data = apiData(body);
+            String name = data == null ? "" : data.optString("site_name", "");
+            if (!name.isEmpty()) {
+                return name;
+            }
+        } catch (Exception ignored) {
+        }
+        return hostOf(baseUrl);
+    }
+
+    private Map<String, String> bearer(String token) {
+        java.util.LinkedHashMap<String, String> headers = new java.util.LinkedHashMap<>();
+        headers.put("Authorization", "Bearer " + token);
+        headers.put("Accept", "application/json");
+        headers.put("User-Agent", "CheckinCenter/1.4 (Android)");
+        return headers;
+    }
+
+    private static JSONObject apiData(JSONObject body) {
+        if (body == null) {
+            return null;
+        }
+        JSONObject data = body.optJSONObject("data");
+        return data == null ? body : data;
+    }
+
+    private static boolean apiOk(JSONObject body) {
+        if (body == null || body.length() == 0 || !body.has("code")) {
+            return false;
+        }
+        return "0".equals(String.valueOf(body.opt("code")));
+    }
+
+    private static String firstNonEmpty(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isEmpty()) {
+                return value;
+            }
+        }
+        return "";
+    }
+
+    private static String trimNumber(double value) {
+        if (value == Math.rint(value)) {
+            return String.valueOf((long) value);
+        }
+        return String.valueOf(Math.round(value * 100) / 100.0);
+    }
+
     private void probeCookie(String userId, String username) {
         try {
             String cookie = CookieManager.getInstance().getCookie(baseUrl);
@@ -359,7 +536,7 @@ public class SiteLoginActivity extends Activity {
             } else {
                 String reason = out.optString("message");
                 if ("not_newapi".equals(out.optString("reason"))) {
-                    reason = "未识别到 New-API 签到接口，请确认网址是否正确";
+                    reason = "未识别到签到接口（支持 New-API / Sub2API），请确认网址是否正确";
                 } else if ("checkin_disabled".equals(out.optString("reason"))) {
                     reason = "该站签到功能未启用";
                 }
