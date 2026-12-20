@@ -353,7 +353,8 @@ input:focus{border-color:rgba(53,224,176,.55)}
   function loadCustomSites(){
     try {
       const list = JSON.parse(localStorage.getItem(CUSTOM_STORE) || "[]");
-      return Array.isArray(list) ? list.filter((s) => s && s.token && s.base_url) : [];
+      return Array.isArray(list) ? list.filter((s) => s && s.base_url
+        && (s.token || s.refresh_token || (s.username && s.password))) : [];
     } catch(e) { return []; }
   }
   function saveCustomSites(list){

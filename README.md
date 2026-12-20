@@ -16,7 +16,7 @@
 
 ## 安装
 
-1. 下载 `checkin-center-v1.6.6.apk`
+1. 下载 `checkin-center-v1.6.7.apk`
 2. Android 8.0+，允许“安装未知来源应用”
 3. 打开即可查看状态，**不需要 PAT**
 4. 如需在 App 里点“立即签到”或同步自定义站点：设置 → 粘贴 GitHub PAT → 保存
@@ -125,6 +125,9 @@ gradle assembleDebug
 - “立即签到”改为即点即走：1 秒内返回，后台运行，完成后自动刷新
 - 不再让你盯着“运行中”等待；平时每天 3 次定时签到，打开 App 直接看结果
 - 云端并行 + 缓存优化后，实测整条运行约 1 分 06 秒
+
+### v1.6.7
+- 修复仅填邮箱密码（无 token）的自定义站点在重启 App 后被过滤掉的问题
 
 ### v1.6.6
 - 新增 Sub2API 站点识别（如 yeflow.ink）：自动抓取 auth_token / refresh_token，识别 `/api/v1/ext/checkin` 签到
